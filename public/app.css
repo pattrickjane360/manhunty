@@ -296,3 +296,25 @@ input, select, textarea { font-size: max(16px, 1em); }
 .test-strip { flex-shrink: 0; padding: calc(var(--top) + 8px) 16px 8px; background: var(--yellow); color: var(--gold); font-size: 12px; font-weight: 700; text-align: center; }
 .test-strip + .scroll { padding-top: 16px; }
 .btn.small { white-space: nowrap; }
+
+/* Floors and near-chaser alerts */
+.stepper.small button { width: 40px; height: 40px; font-size: 20px; }
+.stepper.small .num { min-width: 44px; font-size: 18px; }
+.pin.otherfloor { opacity: .5; }
+.game.floors { --hud-extra: 54px; }
+.game.danger-on { --danger-extra: 78px; }
+.game .runner-screen, .game .full { padding-top: calc(var(--top) + 196px + var(--hud-extra, 0px) + var(--danger-extra, 0px)); }
+.game.floors .float-right, .game.floors .banner { margin-top: 54px; }
+.danger-wrap { position: absolute; left: 12px; right: 12px; top: calc(var(--top) + 200px); z-index: 700; pointer-events: none; }
+.danger-wrap.floors { top: calc(var(--top) + 254px); }
+.danger { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r-m); box-shadow: 0 6px 20px rgba(14,15,12,.25); }
+.danger strong { display: block; font-family: var(--display); font-weight: 900; text-transform: uppercase; letter-spacing: -.02em; font-size: 20px; line-height: 1; }
+.danger span span { font-size: 13px; font-weight: 600; }
+.danger .danger-ic { width: 40px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.danger.near { background: var(--peach); color: var(--maroon); }
+.danger.near .danger-ic { background: var(--maroon); color: var(--peach); }
+.danger.close { background: var(--maroon); color: #fff; animation: dangerPulse 1s ease-in-out infinite; }
+.danger.close .danger-ic { background: var(--peach); color: var(--maroon); }
+.danger.floor { background: #fff; color: var(--ink); border: 2px solid var(--peach); }
+.danger.floor .danger-ic { background: var(--peach-tint); color: var(--maroon); }
+@keyframes dangerPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }

@@ -192,7 +192,7 @@ function useGeo(sim) {
     if (watch.current != null) return;
     setGeo((g) => ({ ...g, status: g.pos ? 'on' : 'asking' }));
     watch.current = navigator.geolocation.watchPosition(
-      (p) => setGeo({ pos: filterRef.current({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, heading: Number.isFinite(p.coords.heading) && p.coords.speed > 0.5 ? p.coords.heading : null, t: Date.now() }), error: null, status: 'on' }),
+      (p) => setGeo({ pos: { ...filterRef.current({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, heading: Number.isFinite(p.coords.heading) && p.coords.speed > 0.5 ? p.coords.heading : null, t: Date.now() }), alt: p.coords.altitude, altAcc: p.coords.altitudeAccuracy }, error: null, status: 'on' }),
       (err) => {
         if (err.code === 1) {
           navigator.geolocation.clearWatch(watch.current);
@@ -202,7 +202,7 @@ function useGeo(sim) {
           setGeo((g) => ({ ...g, status: g.pos ? 'on' : 'waiting', error: g.pos ? null : 'Looking for GPS. Step outside or wait a moment.' }));
         }
       },
-      { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
     );
   }, []);
   useEffect(() => {
@@ -268,7 +268,7 @@ function beep(freq = 880, ms = 180) {
 const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const TILE_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
 
-function MapView({ myPos, myTeam, myHeading, markers = [], zone, onMapClick, recenterKey, now, decoy, follow = true }) {
+function MapView({ myPos, myTeam, myHeading, markers = [], zone, onMapClick, recenterKey, now, decoy, follow = true, myFloor = 0, floorsOn = false }) {
   const el = useRef(null);
   const map = useRef(null);
   const zoneLayer = useRef(null);
@@ -345,8 +345,10 @@ function MapView({ myPos, myTeam, myHeading, markers = [], zone, onMapClick, rec
       seen.add(key);
       const age = mk.kind === 'ping' && mk.at ? ` · ${clock(now - mk.at)} ago` : '';
       const fuzzy = mk.acc && mk.acc > 25 ? ` · ±${dist(mk.acc)}` : '';
-      const label = mk.label || `${mk.name}${age}${fuzzy}`;
-      const htmlStr = `<div class="pin ${esc(mk.team)} ${mk.kind === 'ping' ? 'ping' : ''}"><div class="b">${esc(mk.id === 'my-decoy' ? 'D' : initials(mk.name))}</div><div class="l">${esc(label)}</div></div>`;
+      const floorTag = floorsOn && Number.isFinite(mk.floor) ? ` · ${floorLabel(mk.floor)}` : '';
+      const otherFloor = floorsOn && Number.isFinite(mk.floor) && mk.floor !== myFloor ? ' otherfloor' : '';
+      const label = mk.label || `${mk.name}${floorTag}${age}${fuzzy}`;
+      const htmlStr = `<div class="pin ${esc(mk.team)} ${mk.kind === 'ping' ? 'ping' : ''}${otherFloor}"><div class="b">${esc(mk.id === 'my-decoy' ? 'D' : initials(mk.name))}</div><div class="l">${esc(label)}</div></div>`;
       let rec = others.current.get(key);
       if (!rec) {
         const marker = L.marker([mk.lat, mk.lng], { icon: L.divIcon({ className: 'mh-smooth', iconSize: [0, 0], html: htmlStr }), keyboard: false, interactive: false }).addTo(m);
@@ -367,7 +369,7 @@ function MapView({ myPos, myTeam, myHeading, markers = [], zone, onMapClick, rec
     for (const [key, rec] of others.current) {
       if (!seen.has(key)) { rec.marker.remove(); if (rec.ring) rec.ring.remove(); others.current.delete(key); }
     }
-  }, [markers, decoy, Math.floor(now / 1000)]);
+  }, [markers, decoy, Math.floor(now / 1000), myFloor, floorsOn]);
 
   // You: a dot that moves with your phone and points the way you face.
   useEffect(() => {
@@ -421,6 +423,7 @@ function Compass({ items, heading }) {
         <circle cx=${p.x} cy=${p.y} r="18" fill="#FFC091" stroke="#fff" stroke-width="3" />
         <text x=${p.x} y=${p.y + 4} text-anchor="middle" fill="#320707" font-family="Inter, sans-serif" font-weight="800" font-size="11">${initials(i.name)}</text>
         <text x=${lp.x} y=${lp.y + 4} text-anchor="middle" fill="#fff" font-family="Inter, sans-serif" font-weight="700" font-size="12">${i.distance != null ? dist(i.distance) : ''}</text>
+        ${i.floorDiff ? html`<text x=${lp.x} y=${lp.y + 19} text-anchor="middle" fill="#FFC091" font-family="Inter, sans-serif" font-weight="800" font-size="11">${Math.abs(i.floorDiff)} ${i.floorDiff > 0 ? 'up' : 'down'}</text>` : null}
       </g>`;
     })}
     <circle cx="150" cy="150" r="12" fill="#9FE870" stroke="#fff" stroke-width="4" />
@@ -744,12 +747,13 @@ function GpsCheck({ geo, heading, onClose }) {
         <div class="stat"><span>Best</span><strong class="num">${best != null ? '±' + dist(best) : '–'}</strong></div>
       </div>
       ${rating ? html`<p style="margin:0;font-size:15px">${rating[2]}</p>` : null}
+      ${fresh ? html`<p class="muted" style="margin:0;font-size:14px">${altitudeUsable(p) ? `Floors: this phone reports height to ±${Math.round(p.altAcc)} m, so it can switch floors automatically.` : 'Floors: this phone doesn’t report a reliable height, so set your floor by hand in multi-floor games.'}</p>` : null}
       <details>
         <summary style="font-weight:700;cursor:pointer">Tips for malls and indoors</summary>
         <ul class="muted" style="margin:8px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:14px">
           <li>Keep Wi-Fi switched on, even on mobile data. Phones use nearby Wi-Fi to place you indoors.</li>
           <li>Turn on Precise Location. iPhone: Settings › Privacy & Security › Location Services › Safari Websites. Android: Location › Google Location Accuracy.</li>
-          <li>GPS can’t tell floors apart. Play on one floor, or agree which floors count.</li>
+          <li>GPS can’t measure floors well. In multi-floor games, check your floor in the top bar when you take stairs or escalators.</li>
           <li>Pick a zone a bit bigger than the area you’ll use, so drift doesn’t knock anyone out.</li>
           <li>Walk around for a minute: the reading usually gets better after the first fixes.</li>
         </ul>
@@ -825,7 +829,7 @@ const MODE_INFO = [
   ['family', 'Family', 'Manhunt plus an adult referee who sees everyone live.'],
   ['hide', 'Hide & Seek', 'No updates, no power-ups. Find them inside a shrinking zone.']
 ];
-const DEFAULT_SETTINGS = { mode: 'manhunt', duration: 3600, pingInterval: 120, headStart: 120, runnerView: 'compass', convertCaught: false, powerups: true, powerupDuration: 120, zone: null };
+const DEFAULT_SETTINGS = { mode: 'manhunt', duration: 3600, pingInterval: 120, headStart: 120, runnerView: 'compass', convertCaught: false, powerups: true, powerupDuration: 120, zone: null, nearAlert: 0, floors: null };
 
 function ChoiceRow({ options, value, onChange, customLabel, customUnit, customMin, customMax }) {
   const isCustom = !options.some(([v]) => v === value);
@@ -898,6 +902,16 @@ function Setup({ initial, onBack, onSubmit, submitLabel, myPos }) {
           ${hide ? null : html`<${Switch} on=${!!s.zone} onChange=${(v) => set({ zone: v ? (myPos ? { lat: myPos.lat, lng: myPos.lng, radius: 500, shrink: true, finalPct: 25 } : null) : null })} label="Play zone" />`}</div>
         ${s.zone || hide ? html`<div style="padding-top:12px"><${ZoneEditor} zone=${s.zone} setZone=${(z) => set({ zone: z })} myPos=${myPos} mode=${s.mode} /></div>` : null}
       </section>
+      <section><h2 style="margin:0 0 6px;font-size:16px">Alerts and floors</h2>
+        <div class="list-row"><span class="grow"><span class="t" style="display:block">Warn runners when a chaser is near</span><span class="d">Banner, sound and vibration on the runner’s phone</span></span><${Switch} on=${!!s.nearAlert} onChange=${(v) => set({ nearAlert: v ? 30 : 0 })} label="Warn runners when a chaser is near" /></div>
+        ${s.nearAlert ? html`<div class="stack" style="padding:10px 0"><span class="small" style="font-weight:600">Warn when a chaser is within</span><div class="pill-row">${[15, 30, 50].map((m) => html`<button type="button" class="choice" aria-pressed=${s.nearAlert === m ? 'true' : 'false'} onClick=${() => set({ nearAlert: m })}>${dist(m)}</button>`)}</div></div>` : null}
+        <div class="list-row"><span class="grow"><span class="t" style="display:block">Several floors</span><span class="d">For malls and buildings. Players pick their floor; phones that report a reliable height switch it automatically.</span></span><${Switch} on=${!!s.floors} onChange=${(v) => set({ floors: v ? { low: 0, high: 2 } : null })} label="Several floors" /></div>
+        ${s.floors ? html`<div class="stack" style="padding:10px 0;gap:12px">
+          <div class="row between"><span class="small" style="font-weight:600">Lowest floor</span><div class="stepper"><button type="button" aria-label="Lower lowest floor" disabled=${s.floors.low <= -5} onClick=${() => set({ floors: { ...s.floors, low: s.floors.low - 1 } })}>−</button><span class="num">${floorLabel(s.floors.low)}</span><button type="button" aria-label="Raise lowest floor" disabled=${s.floors.low >= 0} onClick=${() => set({ floors: { ...s.floors, low: s.floors.low + 1 } })}>+</button></div></div>
+          <div class="row between"><span class="small" style="font-weight:600">Highest floor</span><div class="stepper"><button type="button" aria-label="Lower highest floor" disabled=${s.floors.high <= 0} onClick=${() => set({ floors: { ...s.floors, high: s.floors.high - 1 } })}>−</button><span class="num">${floorLabel(s.floors.high)}</span><button type="button" aria-label="Raise highest floor" disabled=${s.floors.high >= 20} onClick=${() => set({ floors: { ...s.floors, high: s.floors.high + 1 } })}>+</button></div></div>
+          <p class="muted small">G is the ground floor, B1 the first basement, L1 the first floor up.</p>
+        </div>` : null}
+      </section>
     </div>
     <div class="footer"><button class="btn primary" type="button" disabled=${busy || (hide && !s.zone && !myPos)} onClick=${submit}>${busy ? 'Saving…' : submitLabel}</button></div>
   </main>`;
@@ -923,6 +937,8 @@ function rulesSummary(s) {
   if (s.mode !== 'hide') out.push(s.powerups ? 'Power-ups on' : 'Power-ups off');
   if (s.convertCaught) out.push('Caught become chasers');
   if (s.zone) out.push(`Zone ${dist(s.zone.radius * 2)}${s.zone.shrink ? ', shrinking' : ''}`);
+  if (s.nearAlert) out.push(`Near alert ${dist(s.nearAlert)}`);
+  if (s.floors) out.push(`Floors ${floorLabel(s.floors.low)}–${floorLabel(s.floors.high)}`);
   return out;
 }
 
@@ -996,7 +1012,96 @@ function GpsChip({ geo, sim, now }) {
   return html`<span class="gps-chip bad"><span class="d"></span>${p ? 'GPS signal lost' : 'Waiting for GPS'}</span>`;
 }
 
-function Hud({ v, now, openChat, unread, onLeave, geo, sim }) {
+// ---------- floors and near-chaser alerts ----------
+// Floors: 0 is the ground floor, negatives are basements. GPS can't measure floors,
+// so players pick theirs; phones that report a reliable height switch it automatically.
+const FLOOR_HEIGHT = 5; // metres between floors in a typical mall
+const floorLabel = (f) => (f === 0 ? 'G' : f < 0 ? `B${-f}` : `L${f}`);
+const floorName = (f) => (f === 0 ? 'the ground floor' : f < 0 ? `basement ${-f}` : `level ${f}`);
+const altitudeUsable = (p) => !!(p && p.alt != null && p.altAcc != null && p.altAcc <= 8);
+
+function useFloor(view, realPos, act, toast) {
+  const range = view && view.settings.floors;
+  const [floor, setFloorState] = useState(0);
+  const base = useRef(null);
+  const pending = useRef(null);
+  const synced = useRef(null);
+  // Take the floor the server knows when (re)joining a game.
+  useEffect(() => {
+    if (view && synced.current !== view.code) {
+      synced.current = view.code;
+      setFloorState(Number.isFinite(view.me.floor) ? view.me.floor : 0);
+      base.current = null;
+    }
+  }, [view && view.code]);
+  const clampFloor = (f) => (range ? Math.max(range.low, Math.min(range.high, f)) : 0);
+  const setFloor = (f) => {
+    if (!range) return;
+    const nf = clampFloor(f);
+    setFloorState(nf);
+    act({ type: 'floor', floor: nf });
+    // A floor the player chose is the new reference point for altitude changes.
+    base.current = altitudeUsable(realPos) ? { alt: realPos.alt, floor: nf } : null;
+    pending.current = null;
+  };
+  const auto = altitudeUsable(realPos);
+  useEffect(() => {
+    if (!range || !auto) return;
+    if (!base.current) { base.current = { alt: realPos.alt, floor }; return; }
+    const est = clampFloor(base.current.floor + Math.round((realPos.alt - base.current.alt) / FLOOR_HEIGHT));
+    if (est === floor) { pending.current = null; return; }
+    const t = Date.now();
+    // Only switch after the new height has held for a few seconds (escalators, noise).
+    if (!pending.current || pending.current.est !== est) { pending.current = { est, since: t }; return; }
+    if (t - pending.current.since >= 6000) {
+      pending.current = null;
+      setFloorState(est);
+      act({ type: 'floor', floor: est });
+      toast(`Moved to ${floorName(est)} (from your phone’s altitude)`);
+    }
+  }, [realPos && realPos.t]);
+  return { floor, setFloor, range, auto };
+}
+
+function FloorPicker({ ctl }) {
+  if (!ctl || !ctl.range) return null;
+  const { floor, setFloor, range, auto } = ctl;
+  return html`<div class="row between">
+    <span class="sub">Your floor${auto ? html` · <span style="color:var(--forest)">auto</span>` : ' · tap to change'}</span>
+    <div class="stepper small">
+      <button type="button" aria-label="Go down a floor" disabled=${floor <= range.low} onClick=${() => setFloor(floor - 1)}>−</button>
+      <span class="num" aria-live="polite">${floorLabel(floor)}</span>
+      <button type="button" aria-label="Go up a floor" disabled=${floor >= range.high} onClick=${() => setFloor(floor + 1)}>+</button>
+    </div>
+  </div>`;
+}
+
+function DangerAlert({ danger, alarm }) {
+  const level = danger.level;
+  useEffect(() => {
+    if (!alarm) return;
+    const tones = level === 'close' ? [1250, 1250, 1250] : level === 'near' ? [950, 950] : [700];
+    tones.forEach((f, i) => setTimeout(() => beep(f, 140), i * 220));
+    if (navigator.vibrate) navigator.vibrate(level === 'close' ? [300, 100, 300, 100, 300] : [250, 120, 250]);
+  }, [level]);
+  useEffect(() => {
+    if (!alarm || level === 'floor') return undefined;
+    const t = setInterval(() => {
+      beep(level === 'close' ? 1250 : 950, 160);
+      if (navigator.vibrate) navigator.vibrate(200);
+    }, level === 'close' ? 6000 : 15000);
+    return () => clearInterval(t);
+  }, [level, alarm]);
+  const n = Math.abs(danger.floorDiff || 0);
+  const title = level === 'close' ? 'Chaser very close!' : level === 'near' ? 'Chaser nearby' : `Chaser ${n} floor${n > 1 ? 's' : ''} ${danger.floorDiff > 0 ? 'above' : 'below'}`;
+  const sub = level === 'floor' ? 'Close by, but on another floor.' : `Within about ${dist(danger.within)}. Move or hide.`;
+  return html`<div class=${'danger ' + level} role="alert">
+    <span class="danger-ic"><${Icon} name="warn" size=${22} stroke=${2.4} /></span>
+    <span class="grow"><strong>${title}</strong><span>${sub}</span></span>
+  </div>`;
+}
+
+function Hud({ v, now, openChat, unread, onLeave, geo, sim, floorCtl }) {
   const me = v.me;
   const head = v.phase === 'headstart';
   const runnersFree = v.players.filter((p) => p.team === 'runner' && p.status === 'free').length;
@@ -1027,6 +1132,7 @@ function Hud({ v, now, openChat, unread, onLeave, geo, sim }) {
       </span>
     </div>
     ${pingLine}
+    ${me.status === 'free' || me.team === 'referee' ? html`<${FloorPicker} ctl=${floorCtl} />` : null}
   </div>`;
 }
 
@@ -1040,7 +1146,7 @@ function zoneInfo(v, pos) {
   return { toEdge: v.zone.radius - d, inside: d <= v.zone.radius, bearingIn: bearing(pos, v.zone) };
 }
 
-function Game({ v, now, act, pos, geo, heading, sim, moveSim, openChat, unread, toast, askLeave }) {
+function Game({ v, now, act, pos, geo, heading, sim, moveSim, openChat, unread, toast, askLeave, floorCtl }) {
   const me = v.me;
   const [recenter, setRecenter] = useState(0);
   const [placingDecoy, setPlacingDecoy] = useState(false);
@@ -1112,10 +1218,10 @@ const compassView = !['map', 'mapChasers'].includes(v.settings.runnerView);
 
   const mapMarkers = v.markers || [];
   const showMap = !body || showRunnerCompassScreen;
-  return html`<main class="screen game">
-    ${showMap && !showRunnerCompassScreen ? html`<${MapView} decoy=${v.myDecoy && v.myDecoy.until > now ? v.myDecoy : null} myPos=${pos} myTeam=${me.team} myHeading=${heading.heading != null ? heading.heading : pos && pos.heading} markers=${mapMarkers} zone=${v.zone} onMapClick=${onMapClick} recenterKey=${recenter} now=${now} />` : null}
+  return html`<main class=${'screen game' + (v.settings.floors && (me.status === 'free' || me.team === 'referee') ? ' floors' : '') + (v.danger && live ? ' danger-on' : '')}>
+    ${showMap && !showRunnerCompassScreen ? html`<${MapView} decoy=${v.myDecoy && v.myDecoy.until > now ? v.myDecoy : null} myPos=${pos} myTeam=${me.team} myHeading=${heading.heading != null ? heading.heading : pos && pos.heading} markers=${mapMarkers} zone=${v.zone} onMapClick=${onMapClick} recenterKey=${recenter} now=${now} myFloor=${floorCtl ? floorCtl.floor : 0} floorsOn=${!!v.settings.floors} />` : null}
     ${body}
-    <${Hud} v=${v} now=${now} openChat=${openChat} unread=${unread} onLeave=${askLeave} geo=${geo} sim=${sim} />
+    <${Hud} v=${v} now=${now} openChat=${openChat} unread=${unread} onLeave=${askLeave} geo=${geo} sim=${sim} floorCtl=${floorCtl} />
     ${showMap && !showRunnerCompassScreen ? html`<div class="float-right" style="top:calc(var(--top) + 200px)">
       <button type="button" class="icon-btn white" aria-label="Center on me" onClick=${() => setRecenter((n) => n + 1)}><${Icon} name="locate" /></button></div>` : null}
     ${v.mapPowerUntil > now && me.team === 'runner' ? html`<div class="banner" style="top:calc(var(--top) + 196px)"><${Icon} name="map" />Map is on for ${clock(v.mapPowerUntil - now)}</div>` : null}
@@ -1486,7 +1592,7 @@ function App() {
       const p = posRef.current;
       if (!p) return;
       lastSent.current = Date.now();
-      act({ type: 'loc', lat: p.lat, lng: p.lng, acc: p.acc });
+      act({ type: 'loc', lat: p.lat, lng: p.lng, acc: p.acc, floor: floorRef.current });
     };
     const wait = 1000 - (Date.now() - lastSent.current);
     clearTimeout(trailing.current);
@@ -1497,7 +1603,7 @@ function App() {
     if (!sess) return undefined;
     const t = setInterval(() => {
       const p = posRef.current;
-      if (p && Date.now() - lastSent.current > 4000) { lastSent.current = Date.now(); act({ type: 'loc', lat: p.lat, lng: p.lng, acc: p.acc }); }
+      if (p && Date.now() - lastSent.current > 4000) { lastSent.current = Date.now(); act({ type: 'loc', lat: p.lat, lng: p.lng, acc: p.acc, floor: floorRef.current }); }
     }, 2000);
     return () => clearInterval(t);
   }, [sess, act]);
@@ -1510,6 +1616,9 @@ function App() {
   useEffect(() => { if (chatOpen) setReadChat(chatCount); }, [chatOpen, chatCount]);
   const unread = Math.max(0, chatCount - readChat);
 
+  const floorCtl = useFloor(view, geo.realPos, act, toast);
+  const floorRef = useRef(0);
+  floorRef.current = floorCtl.floor;
   const moveSim = useCallback((p) => geo.setSimPos({ lat: p.lat, lng: p.lng, acc: 5 }), [geo.setSimPos]);
 
   const gameCreds = creds ? { profileId: creds.id, profileSecret: creds.secret } : {};
@@ -1548,7 +1657,7 @@ function App() {
     } else if (view.phase === 'ended') {
       content = html`<${Ended} v=${view} act=${act} onLeave=${leave} />`;
     } else {
-      content = html`<${Game} v=${view} now=${now} act=${act} pos=${geo.pos} geo=${geo} heading=${heading} sim=${sim} moveSim=${moveSim} openChat=${() => setChatOpen(true)} unread=${unread} toast=${toast} askLeave=${() => setLeaving(true)} />`;
+      content = html`<${Game} v=${view} now=${now} act=${act} pos=${geo.pos} geo=${geo} heading=${heading} sim=${sim} moveSim=${moveSim} openChat=${() => setChatOpen(true)} unread=${unread} toast=${toast} askLeave=${() => setLeaving(true)} floorCtl=${floorCtl} />`;
     }
   } else if (sess) {
     content = html`<main class="screen"><div class="scroll"><p class="muted">Connecting to the game…</p><button type="button" class="btn ghost" onClick=${() => endSession('left')}>Cancel</button></div></main>`;
@@ -1570,6 +1679,7 @@ function App() {
   const showBlackout = view && view.blackoutUntil && view.blackoutUntil > now;
   return html`<div style="height:100%;position:relative">
     ${content}
+    ${view && view.danger && view.phase === 'live' ? html`<div class=${'danger-wrap' + (view.settings.floors ? ' floors' : '')}><${DangerAlert} danger=${view.danger} alarm=${alarm} /></div>` : null}
     ${showZone ? html`<${ZoneAlarm} v=${view} now=${now} pos=${geo.pos} alarm=${alarm} />` : null}
     ${showBlackout ? html`<${Blackout} until=${view.blackoutUntil} now=${now} />` : null}
     ${chatOpen && view ? html`<${Chat} v=${view} act=${act} onClose=${() => setChatOpen(false)} />` : null}

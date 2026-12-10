@@ -25,7 +25,9 @@ const DEFAULTS = {
   convertCaught: false,
   powerups: true,
   powerupDuration: 120,
-  zone: null
+  zone: null,
+  nearAlert: 0,
+  floors: null
 };
 
 const games = new Map();
@@ -84,6 +86,15 @@ function sanitizeSettings(input, base) {
       };
     }
   }
+  // Warn runners when a chaser is within this many metres (0 = off).
+  if (i.nearAlert !== undefined) { const n = Math.round(num(i.nearAlert, 0)); s.nearAlert = n <= 0 ? 0 : clamp(n, 10, 100); }
+  // Multi-floor venues: floors run from low (basements are negative) to high; 0 is the ground floor.
+  if (i.floors === null) s.floors = null;
+  else if (i.floors && typeof i.floors === 'object') {
+    const low = clamp(Math.round(num(i.floors.low, 0)), -5, 0);
+    const high = clamp(Math.round(num(i.floors.high, 2)), 0, 20);
+    s.floors = { low, high: Math.max(low, high) };
+  }
   if (s.mode === 'hide') {
     s.runnerView = 'nothing';
     s.powerups = false;
@@ -101,6 +112,7 @@ function createPlayer(name, profile) {
     profileId: profile ? profile.id : null,
     catches: 0,
     reward: null,
+    floor: 0,
     name: cleanName(profile ? profile.name : name),
     team: 'runner',
     ready: false,
@@ -200,7 +212,7 @@ function doPing(g, t) {
     return;
   }
   const positions = {};
-  for (const p of freeRunners(g)) if (p.pos) positions[p.id] = { lat: p.pos.lat, lng: p.pos.lng, acc: Math.round(p.pos.acc || 0) };
+  for (const p of freeRunners(g)) if (p.pos) positions[p.id] = { lat: p.pos.lat, lng: p.pos.lng, acc: Math.round(p.pos.acc || 0), floor: p.floor };
   g.lastPing = { at: t, positions };
 }
 
@@ -322,7 +334,7 @@ function buildView(g, me, t) {
   const markers = [];
   let compass = null;
   if (inGame && !blackout) {
-    const live = (p, kind = 'live') => (p.pos ? { id: p.id, name: p.name, team: p.team, lat: p.pos.lat, lng: p.pos.lng, acc: Math.round(p.pos.acc || 0), kind } : null);
+    const live = (p, kind = 'live') => (p.pos ? { id: p.id, name: p.name, team: p.team, lat: p.pos.lat, lng: p.pos.lng, acc: Math.round(p.pos.acc || 0), floor: p.floor, kind } : null);
     const push = (m) => { if (m) markers.push(m); };
     const decoys = g.effects.filter((e) => e.kind === 'decoy' && e.until > t);
     const decoyFor = (id) => decoys.find((d) => d.by === id);
@@ -334,7 +346,7 @@ function buildView(g, me, t) {
         for (const [id, pos] of Object.entries(g.lastPing.positions)) {
           const p = g.players.get(id);
           if (p && p.team === 'runner' && p.status === 'free') {
-            markers.push({ id, name: p.name, team: 'runner', lat: pos.lat, lng: pos.lng, acc: pos.acc || 0, kind: 'ping', at: g.lastPing.at });
+            markers.push({ id, name: p.name, team: 'runner', lat: pos.lat, lng: pos.lng, acc: pos.acc || 0, floor: pos.floor, kind: 'ping', at: g.lastPing.at });
           }
         }
       }
@@ -347,7 +359,7 @@ function buildView(g, me, t) {
       if (seeChasers) {
         for (const p of chasers) {
           const d = decoyFor(p.id);
-          if (d) markers.push({ id: p.id, name: p.name, team: 'chaser', lat: d.lat, lng: d.lng, kind: 'live' });
+          if (d) markers.push({ id: p.id, name: p.name, team: 'chaser', lat: d.lat, lng: d.lng, floor: p.floor, kind: 'live' });
           else push(live(p));
         }
       }
@@ -361,11 +373,28 @@ function buildView(g, me, t) {
             id: p.id,
             name: p.name,
             bearing: Math.round(bearing(me.pos, pos)),
-            distance: s.runnerView === 'compassOnly' ? null : Math.round(haversine(me.pos, pos))
+            distance: s.runnerView === 'compassOnly' ? null : Math.round(haversine(me.pos, pos)),
+            floorDiff: s.floors ? p.floor - me.floor : null
           });
         }
       }
     }
+  }
+
+  let danger = null;
+  if (s.nearAlert && me.team === 'runner' && me.status === 'free' && g.phase === 'live' && me.pos && !blackout) {
+    let same = Infinity;
+    let other = null;
+    for (const c of activeChasers(g)) {
+      if (!c.pos || t - c.pos.at > 30000) continue;
+      // Give the runner the benefit of the doubt: allow for both phones' GPS error.
+      const slack = Math.min(25, ((me.pos.acc || 0) + (c.pos.acc || 0)) / 2);
+      const d = Math.max(0, haversine(me.pos, c.pos) - slack);
+      if (!s.floors || c.floor === me.floor) same = Math.min(same, d);
+      else if (d <= s.nearAlert && (other == null || Math.abs(c.floor - me.floor) < Math.abs(other))) other = c.floor - me.floor;
+    }
+    if (same <= s.nearAlert) danger = { level: same <= s.nearAlert / 2 ? 'close' : 'near', within: s.nearAlert };
+    else if (other != null) danger = { level: 'floor', floorDiff: other, within: s.nearAlert };
   }
 
   const zone = s.zone ? { lat: s.zone.lat, lng: s.zone.lng, radius: Math.round(currentRadius(g, t)), startRadius: s.zone.radius } : null;
@@ -394,6 +423,7 @@ function buildView(g, me, t) {
       outsideSince: me.outsideSince,
       distance: Math.round(me.distance),
       caughtBy: me.caughtBy ? nameOf(me.caughtBy) : null,
+      floor: me.floor,
       catches: me.catches,
       reward: me.reward,
       hasProfile: !!me.profileId
@@ -409,6 +439,7 @@ function buildView(g, me, t) {
     lastPingAt: g.lastPing ? g.lastPing.at : null,
     stealthPending: me.team === 'runner' ? g.stealthNext : undefined,
     blackoutUntil: blackout ? blackout.until : null,
+    danger,
     mapPowerUntil: me.team === 'runner' && effect('map') ? effect('map').until : null,
     myDecoy: (() => { const d = g.effects.find((e) => e.kind === 'decoy' && e.by === me.id && e.until > t); return d ? { lat: d.lat, lng: d.lng, until: d.until } : null; })(),
     decoyUntil: me.team === 'chaser' && g.effects.find((e) => e.kind === 'decoy' && e.by === me.id) ? g.effects.find((e) => e.kind === 'decoy' && e.by === me.id).until : null,
@@ -520,8 +551,14 @@ function handleAction(g, me, body) {
       startGame(g);
       return null;
     }
+    case 'floor': {
+      if (!s.floors) return 'This game has no floors.';
+      me.floor = clamp(Math.round(num(body.floor, me.floor)), s.floors.low, s.floors.high);
+      return null;
+    }
     case 'loc': {
       if (me.status === 'left') return null;
+      if (s.floors && Number.isFinite(body.floor)) me.floor = clamp(Math.round(body.floor), s.floors.low, s.floors.high);
       const lat = num(body.lat, NaN);
       const lng = num(body.lng, NaN);
       if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return 'Bad location.';

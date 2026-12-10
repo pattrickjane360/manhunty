@@ -55,6 +55,12 @@ Phones only share GPS with sites on https, so the game has to be online to play 
 - On iPhone, tap **Turn on phone compass** so the runner compass turns with you.
 - Add it to the home screen (Share > Add to Home Screen) so it opens full screen.
 
+## Near-chaser alert and floors
+
+- **Near-chaser alert** (host option, off by default): a runner gets a banner, sound and vibration when a chaser is within 15, 30 or 50 m. "Very close" at half that distance repeats every few seconds. It allows for both phones' GPS error, and Blackout hides it.
+- **Several floors** (host option): pick the lowest and highest floor (B5 to L20). Everyone has a floor picker in the top bar. Map labels show each player's floor, players on other floors are faded, the compass says "1 up" or "2 down", and the alert only fires for a chaser on your floor (otherwise it says "Chaser 1 floor above").
+- **Automatic floors:** phones that report a reliable height (mostly iPhones) switch floors by themselves after a floor change has held for 6 seconds. Other phones change floors with the picker. The GPS check screen says which kind of phone you have.
+
 ## Playing in a mall or indoors
 
 - Before you start, open **Check GPS at this venue** (Play tab or Settings) and walk around for a minute. *Good to play* means about ±25 m or better.
