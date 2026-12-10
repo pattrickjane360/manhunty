@@ -318,3 +318,9 @@ input, select, textarea { font-size: max(16px, 1em); }
 .danger.floor { background: #fff; color: var(--ink); border: 2px solid var(--peach); }
 .danger.floor .danger-ic { background: var(--peach-tint); color: var(--maroon); }
 @keyframes dangerPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+
+/* Seekers: runners on this floor */
+.floor-note { position: absolute; left: 12px; right: 12px; bottom: calc(var(--bottom) + 190px); z-index: 560; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--r-m); font-size: 14px; font-weight: 600; box-shadow: 0 4px 14px rgba(14,15,12,.16); }
+.floor-note.ok { background: var(--forest); color: var(--lime); }
+.floor-note.none { background: var(--peach); color: var(--maroon); }
+.floor-note svg { flex-shrink: 0; }

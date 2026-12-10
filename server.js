@@ -204,7 +204,7 @@ function currentRadius(g, t) {
   return z.radius - (z.radius - (z.radius * z.finalPct) / 100) * f;
 }
 
-function doPing(g, t) {
+function doPing(g, t, scan = false) {
   if (g.settings.mode === 'hide') return;
   if (g.stealthNext) {
     g.stealthNext = false;
@@ -213,7 +213,8 @@ function doPing(g, t) {
   }
   const positions = {};
   for (const p of freeRunners(g)) if (p.pos) positions[p.id] = { lat: p.pos.lat, lng: p.pos.lng, acc: Math.round(p.pos.acc || 0), floor: p.floor };
-  g.lastPing = { at: t, positions };
+  // A Scan shows runners on every floor; regular updates only show runners on the seeker's floor.
+  g.lastPing = { at: t, positions, scan };
 }
 
 function endGame(g, winner, reason) {
@@ -333,6 +334,7 @@ function buildView(g, me, t) {
 
   const markers = [];
   let compass = null;
+  let pingFloor = null;
   if (inGame && !blackout) {
     const live = (p, kind = 'live') => (p.pos ? { id: p.id, name: p.name, team: p.team, lat: p.pos.lat, lng: p.pos.lng, acc: Math.round(p.pos.acc || 0), floor: p.floor, kind } : null);
     const push = (m) => { if (m) markers.push(m); };
@@ -343,12 +345,18 @@ function buildView(g, me, t) {
     } else if (me.status === 'free' && me.team === 'chaser') {
       for (const p of playersOf(g, 'chaser')) if (p.id !== me.id && p.status === 'free') push(live(p));
       if (s.mode !== 'hide' && g.phase === 'live' && g.lastPing) {
+        let shown = 0;
+        const elsewhere = new Set();
         for (const [id, pos] of Object.entries(g.lastPing.positions)) {
           const p = g.players.get(id);
           if (p && p.team === 'runner' && p.status === 'free') {
+            // Multi-floor games: a seeker only sees runners who were on the seeker's floor at the last update.
+            if (s.floors && !g.lastPing.scan && pos.floor !== me.floor) { elsewhere.add(pos.floor); continue; }
             markers.push({ id, name: p.name, team: 'runner', lat: pos.lat, lng: pos.lng, acc: pos.acc || 0, floor: pos.floor, kind: 'ping', at: g.lastPing.at });
+            shown += 1;
           }
         }
+        if (s.floors) pingFloor = { floor: me.floor, shown, elsewhere: elsewhere.size > 0, scan: !!g.lastPing.scan };
       }
     } else if (me.status === 'free' && me.team === 'runner' && g.phase === 'live' && s.mode !== 'hide') {
       const mapPower = effect('map');
@@ -440,6 +448,7 @@ function buildView(g, me, t) {
     stealthPending: me.team === 'runner' ? g.stealthNext : undefined,
     blackoutUntil: blackout ? blackout.until : null,
     danger,
+    pingFloor,
     mapPowerUntil: me.team === 'runner' && effect('map') ? effect('map').until : null,
     myDecoy: (() => { const d = g.effects.find((e) => e.kind === 'decoy' && e.by === me.id && e.until > t); return d ? { lat: d.lat, lng: d.lng, until: d.until } : null; })(),
     decoyUntil: me.team === 'chaser' && g.effects.find((e) => e.kind === 'decoy' && e.by === me.id) ? g.effects.find((e) => e.kind === 'decoy' && e.by === me.id).until : null,
@@ -613,7 +622,7 @@ function handleAction(g, me, body) {
         const keepNext = g.nextPingAt;
         const stealth = g.stealthNext;
         g.stealthNext = false;
-        doPing(g, t);
+        doPing(g, t, true);
         g.stealthNext = stealth;
         g.nextPingAt = keepNext;
         addEvent(g, `${me.name} used Scan. Chasers can see every runner.`);

@@ -59,6 +59,7 @@ Phones only share GPS with sites on https, so the game has to be online to play 
 
 - **Near-chaser alert** (host option, off by default): a runner gets a banner, sound and vibration when a chaser is within 15, 30 or 50 m. "Very close" at half that distance repeats every few seconds. It allows for both phones' GPS error, and Blackout hides it.
 - **Several floors** (host option): pick the lowest and highest floor (B5 to L20). Everyone has a floor picker in the top bar. Map labels show each player's floor, players on other floors are faded, the compass says "1 up" or "2 down", and the alert only fires for a chaser on your floor (otherwise it says "Chaser 1 floor above").
+- **Seekers and floors:** at each location update a seeker only sees the runners who are on the seeker's floor, at their exact position. If none are, the seeker sees "No runners on this floor. Check other floors!" Changing floors with the picker shows that floor's runners from the last update straight away. Scan still reveals runners on every floor.
 - **Automatic floors:** phones that report a reliable height (mostly iPhones) switch floors by themselves after a floor change has held for 6 seconds. Other phones change floors with the picker. The GPS check screen says which kind of phone you have.
 
 ## Playing in a mall or indoors

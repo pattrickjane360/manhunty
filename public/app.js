@@ -1060,7 +1060,9 @@ function useFloor(view, realPos, act, toast) {
       toast(`Moved to ${floorName(est)} (from your phone’s altitude)`);
     }
   }, [realPos && realPos.t]);
-  return { floor, setFloor, range, auto };
+  // Until the floor saved on the server has been loaded, don't send one (it would reset it to G).
+  const ready = !!view && synced.current === view.code;
+  return { floor, setFloor, range, auto, ready };
 }
 
 function FloorPicker({ ctl }) {
@@ -1074,6 +1076,20 @@ function FloorPicker({ ctl }) {
       <button type="button" aria-label="Go up a floor" disabled=${floor >= range.high} onClick=${() => setFloor(floor + 1)}>+</button>
     </div>
   </div>`;
+}
+
+// Seekers in multi-floor games: what the last location update shows on their floor.
+function FloorPingNote({ info }) {
+  if (info.scan) {
+    return html`<div class="floor-note ok" role="status"><${Icon} name="scan" size=${18} /><span>Scan: runners on every floor</span></div>`;
+  }
+  if (info.shown > 0) {
+    return html`<div class="floor-note ok" role="status"><${Icon} name="locate" size=${18} /><span>${info.shown} runner${info.shown > 1 ? 's' : ''} on ${floorLabel(info.floor)}</span></div>`;
+  }
+  if (info.elsewhere) {
+    return html`<div class="floor-note none" role="status"><${Icon} name="warn" size=${18} stroke=${2.4} /><span><strong>No runners on this floor (${floorLabel(info.floor)}).</strong> Check other floors!</span></div>`;
+  }
+  return null;
 }
 
 function DangerAlert({ danger, alarm }) {
@@ -1225,8 +1241,9 @@ const compassView = !['map', 'mapChasers'].includes(v.settings.runnerView);
     ${showMap && !showRunnerCompassScreen ? html`<div class="float-right" style="top:calc(var(--top) + 200px)">
       <button type="button" class="icon-btn white" aria-label="Center on me" onClick=${() => setRecenter((n) => n + 1)}><${Icon} name="locate" /></button></div>` : null}
     ${v.mapPowerUntil > now && me.team === 'runner' ? html`<div class="banner" style="top:calc(var(--top) + 196px)"><${Icon} name="map" />Map is on for ${clock(v.mapPowerUntil - now)}</div>` : null}
+    ${me.team === 'chaser' && me.status === 'free' && live && v.pingFloor && !placingDecoy ? html`<${FloorPingNote} info=${v.pingFloor} />` : null}
     ${placingDecoy ? html`<div class="banner" style="top:calc(var(--top) + 196px)"><span class="grow">Tap the map where runners should see you</span><button type="button" class="btn small primary" onClick=${() => setPlacingDecoy(false)}>Cancel</button></div>` : null}
-    ${sim && (live || runnerOnMap) && me.status === 'free' && !showRunnerCompassScreen ? html`<${SimPad} move=${moveSim} pos=${pos} bottom=${me.team === 'referee' ? 330 : 230} />` : null}
+    ${sim && (live || runnerOnMap) && me.status === 'free' && !showRunnerCompassScreen ? html`<${SimPad} move=${moveSim} pos=${pos} bottom=${me.team === 'referee' ? 330 : v.pingFloor ? 250 : 230} />` : null}
 
     ${me.team === 'chaser' && me.status === 'free' && live ? html`<div class="sheet-bottom"><span class="grabber"></span>
       ${powersOn ? html`<div class="grid3">
@@ -1618,7 +1635,7 @@ function App() {
 
   const floorCtl = useFloor(view, geo.realPos, act, toast);
   const floorRef = useRef(0);
-  floorRef.current = floorCtl.floor;
+  floorRef.current = floorCtl.ready ? floorCtl.floor : null;
   const moveSim = useCallback((p) => geo.setSimPos({ lat: p.lat, lng: p.lng, acc: 5 }), [geo.setSimPos]);
 
   const gameCreds = creds ? { profileId: creds.id, profileSecret: creds.secret } : {};
