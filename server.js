@@ -960,7 +960,8 @@ const TYPES = {
 
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'no-referrer',
+  // OpenStreetMap needs to see which site its map tiles are for, so send the site's address (never full page URLs).
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Permissions-Policy': 'geolocation=(self), accelerometer=(self), gyroscope=(self), magnetometer=(self)',
   'Content-Security-Policy': [
     "default-src 'self'",
