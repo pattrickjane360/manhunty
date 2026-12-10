@@ -1,0 +1,13 @@
+{
+  "name": "manhunty",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Real-life hide and seek with GPS: game server and phone web app.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

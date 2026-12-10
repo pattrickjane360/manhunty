@@ -1,0 +1,12 @@
+{
+  "name": "Manhunty",
+  "short_name": "Manhunty",
+  "description": "Real-life hide and seek with GPS.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#9FE870",
+  "theme_color": "#9FE870",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
