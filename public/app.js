@@ -775,9 +775,9 @@ function PlayTab({ profile, name, setName, saveName, onHost, onJoin, geo, sim, p
     <section class="stack">
       <h2 style="margin:0;font-size:18px">Game modes</h2>
       <div class="mode-strip">
-        <div class="mode-tile"><span class="chip runner">Free</span><strong>Manhunt</strong><span>Chasers get updates, runners get a compass</span></div>
-        <div class="mode-tile"><span class="chip runner">Free</span><strong>Family</strong><span>An adult referee sees everyone live</span></div>
-        <div class="mode-tile dark"><span class="chip dark" style="background:var(--lime);color:var(--forest)">Pro</span><strong style="color:var(--lime)">Hide & Seek</strong><span>No updates, a shrinking zone</span></div>
+        <div class="mode-tile"><strong>Manhunt</strong><span>Chasers get updates, runners get a compass</span></div>
+        <div class="mode-tile"><strong>Family</strong><span>An adult referee sees everyone live</span></div>
+        <div class="mode-tile dark"><strong style="color:var(--lime)">Hide & Seek</strong><span>No updates, a shrinking zone</span></div>
       </div>
     </section>
   </div>`;
@@ -910,10 +910,6 @@ function SettingsTab({ profile, profileApi, sim, setSim, units, setUnits, alarm,
           <div class="row" style="gap:8px;margin-top:4px"><span class="muted small">Level ${profile.level}</span><span class="bar" style="flex:1;max-width:120px;height:6px"><span style=${{ width: profile.levelProgress + '%' }}></span></span></div></div>
           <button type="button" class="btn ghost small" onClick=${() => { setName(profile.name); setEditing(true); }}>Edit</button>`}
     </div>
-    <div class="row card forest" style="padding:16px">
-      <span class="avatar" style="background:var(--lime);color:var(--forest)"><${Icon} name="crown" /></span>
-      <span class="grow"><strong style="display:block;color:var(--lime)">Manhunty Pro</strong><span class="small">Unlocked for everyone in this test build: up to 100 players, Hide & Seek and play zones.</span></span>
-    </div>
     <button type="button" class="row card line" style="width:100%;text-align:left;padding:14px;cursor:pointer;font:inherit" onClick=${onGpsCheck}>
       <span class="avatar" style="background:var(--tint);color:var(--forest)"><${Icon} name="locate" /></span>
       <span class="grow"><strong style="display:block">Check GPS here</strong><span class="muted small">See how accurate location is at your venue before you play</span></span>
@@ -921,7 +917,7 @@ function SettingsTab({ profile, profileApi, sim, setSim, units, setUnits, alarm,
     </button>
     <section>
       <p class="label">Game</p>
-      <div class="list-row"><span class="grow"><span class="t" style="display:block">Alarm sound and vibration</span><span class="d">Warns you when you leave the play zone</span></span><${Switch} on=${alarm} onChange=${setAlarm} label="Alarm sound and vibration" /></div>
+      <div class="list-row"><span class="grow"><span class="t" style="display:block">Alarm sound and vibration</span><span class="d">Zone, chaser-nearby and spotted alerts. Banners still show when off.</span></span><${Switch} on=${alarm} onChange=${setAlarm} label="Alarm sound and vibration" /></div>
       <div class="list-row"><span class="grow"><span class="t" style="display:block">Distances</span><span class="d">On the compass, map and results</span></span>
         <div class="seg" role="tablist" style="width:170px"><button type="button" role="tab" aria-selected=${units === 'metric' ? 'true' : 'false'} onClick=${() => setUnits('metric')}>Metres</button><button type="button" role="tab" aria-selected=${units === 'imperial' ? 'true' : 'false'} onClick=${() => setUnits('imperial')}>Feet</button></div></div>
       <div class="list-row"><span class="grow"><span class="t" style="display:block">Test mode</span><span class="d">Move by tapping the map instead of walking. Each browser tab is its own player.</span></span><${Switch} on=${sim} onChange=${setSim} label="Test mode" /></div>
@@ -1122,7 +1118,7 @@ function Setup({ initial, onBack, onSubmit, submitLabel, myPos }) {
       <section class="stack">
         <h2 style="margin:0;font-size:16px">Mode</h2>
         ${MODE_INFO.map(([id, t, d]) => html`<button type="button" class="mode-card" aria-pressed=${s.mode === id ? 'true' : 'false'} onClick=${() => set({ mode: id, zone: id === 'hide' && !s.zone && myPos ? { lat: myPos.lat, lng: myPos.lng, radius: 400, shrink: true, finalPct: 25 } : s.zone })}>
-          <span class="grow"><span class="t">${t}${id === 'hide' ? html`<span class="chip dark">Pro</span>` : null}</span><span class="d" style="display:block">${d}</span></span><span class="radio"></span></button>`)}
+          <span class="grow"><span class="t">${t}</span><span class="d" style="display:block">${d}</span></span><span class="radio"></span></button>`)}
       </section>
       <section class="stack"><h2 style="margin:0;font-size:16px">Game length</h2>
         <${ChoiceRow} options=${LENGTHS} value=${s.duration} onChange=${(v) => set({ duration: v })} customLabel="Minutes" customUnit=${60} customMin=${1} customMax=${2880} /></section>
@@ -1138,7 +1134,7 @@ function Setup({ initial, onBack, onSubmit, submitLabel, myPos }) {
         <div class="list-row"><span class="grow"><span class="t" style="display:block">Caught runners become chasers</span><span class="d">Off: caught runners are out</span></span><${Switch} on=${s.convertCaught} onChange=${(v) => set({ convertCaught: v })} label="Caught runners become chasers" /></div>
         ${hide ? null : html`<div class="list-row"><span class="grow"><span class="t" style="display:block">Power-ups</span><span class="d">Scan, Decoy, Blackout, Stealth, Map</span></span><${Switch} on=${s.powerups} onChange=${(v) => set({ powerups: v })} label="Power-ups" /></div>`}
         ${!hide && s.powerups ? html`<div class="stack" style="padding:10px 0"><span class="small" style="font-weight:600">Power-ups last</span><div class="pill-row">${POWER_LENGTHS.map(([v, l]) => html`<button type="button" class="choice" aria-pressed=${s.powerupDuration === v ? 'true' : 'false'} onClick=${() => set({ powerupDuration: v })}>${l}</button>`)}</div></div>` : null}
-        <div class="list-row"><span class="grow"><span class="t" style="display:flex;gap:8px;align-items:center">Play zone <span class="chip dark">Pro</span></span><span class="d">${hide ? 'Required in Hide & Seek' : 'Optional. Leave it and you have 30 s to get back.'}</span></span>
+        <div class="list-row"><span class="grow"><span class="t" style="display:block">Play zone</span><span class="d">${hide ? 'Required in Hide & Seek' : 'Optional. Leave it and you have 30 s to get back.'}</span></span>
           ${hide ? null : html`<${Switch} on=${!!s.zone} onChange=${(v) => set({ zone: v ? (myPos ? { lat: myPos.lat, lng: myPos.lng, radius: 500, shrink: true, finalPct: 25 } : null) : null })} label="Play zone" />`}</div>
         ${s.zone || hide ? html`<div style="padding-top:12px"><${ZoneEditor} zone=${s.zone} setZone=${(z) => set({ zone: z })} myPos=${myPos} mode=${s.mode} /></div>` : null}
       </section>
@@ -1386,7 +1382,7 @@ function Hud({ v, now, openChat, unread, onLeave, geo, sim, floorCtl }) {
   let pingLine = null;
   if (!head && v.settings.mode !== 'hide' && toPing != null) {
     const pct = Math.max(0, Math.min(100, 100 - (toPing / interval) * 100));
-    const label = me.team === 'runner' ? (v.stealthPending ? 'Stealth on. Next update skipped in' : 'Chasers see you in') : 'Next update in';
+    const label = me.team === 'runner' && me.status === 'free' ? (v.stealthPending ? 'Stealth on. Next update skipped in' : 'Chasers see you in') : 'Next update in';
     pingLine = html`<div class="stack" style="gap:6px"><span class="sub">${label} <strong class="num" style="font-size:14px;color:var(--forest)">${clock(toPing)}</strong></span><div class="bar"><span style=${{ width: pct + '%' }}></span></div></div>`;
   }
   const roleChip = me.team === 'referee' ? 'Referee' : me.status === 'caught' ? 'Caught' : me.status === 'out' ? 'Out' : me.team === 'runner' ? 'Runner · free' : 'Chaser';
@@ -1499,7 +1495,7 @@ const compassView = !['map', 'mapChasers'].includes(v.settings.runnerView);
     <${Hud} v=${v} now=${now} openChat=${openChat} unread=${unread} onLeave=${askLeave} geo=${geo} sim=${sim} floorCtl=${floorCtl} />
     ${showMap && !showRunnerCompassScreen ? html`<div class="float-right" style="top:calc(var(--top) + 200px)">
       <button type="button" class="icon-btn white" aria-label="Center on me" onClick=${() => setRecenter((n) => n + 1)}><${Icon} name="locate" /></button></div>` : null}
-    ${v.mapPowerUntil > now && me.team === 'runner' ? html`<div class="banner" style="top:calc(var(--top) + 196px)"><${Icon} name="map" />Map is on for ${clock(v.mapPowerUntil - now)}</div>` : null}
+    ${v.mapPowerUntil > now && me.team === 'runner' && me.status === 'free' ? html`<div class="banner" style="top:calc(var(--top) + 196px)"><${Icon} name="map" />Map is on for ${clock(v.mapPowerUntil - now)}</div>` : null}
     ${me.team === 'chaser' && me.status === 'free' && live && v.pingFloor && !placingDecoy ? html`<${FloorPingNote} info=${v.pingFloor} now=${now} />` : null}
     ${placingDecoy ? html`<div class="banner" style="top:calc(var(--top) + 196px)"><span class="grow">Tap the map where runners should see you</span><button type="button" class="btn small primary" onClick=${() => setPlacingDecoy(false)}>Cancel</button></div>` : null}
     ${sim && (live || runnerOnMap) && me.status === 'free' && !showRunnerCompassScreen ? html`<${SimPad} move=${moveSim} pos=${pos} bottom=${me.team === 'referee' ? 330 : v.pingFloor ? 250 : 230} />` : null}

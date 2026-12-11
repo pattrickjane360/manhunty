@@ -302,8 +302,8 @@ function tickGame(g, t) {
 }
 
 function checkWin(g, t) {
-  if (g.phase !== 'live') return;
-  if (freeRunners(g).length === 0) endGame(g, 'chasers', 'Every runner was caught.');
+  if (g.phase !== 'live' && g.phase !== 'headstart') return;
+  if (freeRunners(g).length === 0) endGame(g, 'chasers', playersOf(g, 'runner').some((p) => p.status === 'left') ? 'No runners are left in the game.' : 'Every runner was caught.');
   else if (activeChasers(g).length === 0) endGame(g, 'runners', 'No chasers are left in the game.');
   else if (t >= g.endAt) endGame(g, 'runners', 'Time ran out with runners still free.');
 }
@@ -482,7 +482,7 @@ function buildView(g, me, t) {
     danger,
     spotted,
     pingFloor,
-    mapPowerUntil: me.team === 'runner' && effect('map') ? effect('map').until : null,
+    mapPowerUntil: me.team === 'runner' && me.status === 'free' && effect('map') ? effect('map').until : null,
     myDecoy: (() => { const d = g.effects.find((e) => e.kind === 'decoy' && e.by === me.id && e.until > t); return d ? { lat: d.lat, lng: d.lng, until: d.until } : null; })(),
     decoyUntil: me.team === 'chaser' && g.effects.find((e) => e.kind === 'decoy' && e.by === me.id) ? g.effects.find((e) => e.kind === 'decoy' && e.by === me.id).until : null,
     chat,
@@ -514,6 +514,18 @@ function dropPlayer(g, p, reason) {
   }
   p.conns.clear();
   g.players.delete(p.id);
+}
+
+// If the host has gone, hand the game to another player (online players first) so someone can start the next round.
+function passHost(g) {
+  const host = g.players.get(g.hostId);
+  if (host && host.status !== 'left') return;
+  const left = [...g.players.values()].filter((p) => p.status !== 'left' && p.team !== 'referee');
+  const next = left.find((p) => p.conns.size > 0) || left[0] || [...g.players.values()].find((p) => p.status !== 'left');
+  if (!next) return;
+  g.hostId = next.id;
+  next.ready = true;
+  addEvent(g, `${next.name} is the host now.`);
 }
 
 function closeGame(g, reason) {
@@ -644,7 +656,7 @@ function handleAction(g, me, body) {
     }
     case 'power': {
       const kind = String(body.kind);
-      if (!POWERUPS[kind]) return 'Unknown power-up.';
+      if (!Object.hasOwn(POWERUPS, kind)) return 'Unknown power-up.';
       if (g.phase !== 'live') return 'Power-ups work once the chasers are out.';
       if (!s.powerups || s.mode === 'hide') return 'Power-ups are off in this game.';
       if (me.status !== 'free' || me.team === 'referee') return 'You are not in play.';
@@ -696,6 +708,7 @@ function handleAction(g, me, body) {
       if (g.phase === 'lobby' ? !isHost : !(inGame && canRef)) return 'You can’t remove players right now.';
       addEvent(g, `${target.name} was removed from the game.`);
       dropPlayer(g, target, 'removed');
+      passHost(g);
       checkWin(g, t);
       return null;
     }
@@ -713,6 +726,8 @@ function handleAction(g, me, body) {
       g.effects = [];
       g.chat = [];
       g.events = [];
+      // Players who left during the last round are not carried into the next one.
+      for (const p of [...g.players.values()]) if (p.status === 'left') dropPlayer(g, p, 'left');
       for (const p of g.players.values()) {
         p.status = 'free';
         p.ready = p.id === g.hostId;
@@ -732,10 +747,13 @@ function handleAction(g, me, body) {
         me.pos = null;
         for (const res of me.conns) { try { res.end(); } catch (e) { /* ignore */ } }
         me.conns.clear();
+        if (isHost) passHost(g);
+        checkWin(g, t);
         return null;
       }
       dropPlayer(g, me, 'left');
-      if (g.players.size === 0) games.delete(g.code);
+      if (g.players.size === 0) { games.delete(g.code); return null; }
+      if (isHost) passHost(g);
       return null;
     }
     default:
@@ -760,6 +778,12 @@ function loadProfiles() {
   try {
     const list = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
     for (const p of list) {
+      // Repair profiles damaged by bad shop requests before this was fixed.
+      if (!Number.isFinite(p.coins)) p.coins = START_COINS;
+      if (!Number.isFinite(p.xp)) p.xp = 0;
+      const inv = freshInventory();
+      for (const k of Object.keys(inv)) inv[k] = Number.isFinite(p.inventory && p.inventory[k]) ? p.inventory[k] : 0;
+      p.inventory = inv;
       profiles.set(p.id, p);
       byFriendCode.set(p.friendCode, p.id);
     }
@@ -923,7 +947,7 @@ function handleProfile(body, ip) {
       break;
     case 'buy': {
       const kind = String(body.kind);
-      if (!PRICES[kind]) return fail(400, 'Unknown power-up.');
+      if (!Object.hasOwn(PRICES, kind)) return fail(400, 'Unknown power-up.');
       if (p.coins < PRICES[kind]) return fail(400, `You need ${PRICES[kind] - p.coins} more coins.`);
       p.coins -= PRICES[kind];
       p.inventory[kind] = (p.inventory[kind] || 0) + 1;
@@ -990,14 +1014,23 @@ function handleProfile(body, ip) {
 function readJson(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let tooBig = false;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > MAX_BODY) { reject(new Error('too_big')); req.destroy(); return; }
+      if (tooBig) { if (size > 1024 * 1024) req.destroy(); return; }
+      // Too large: stop keeping the data but let the upload finish, so the client gets a clear answer instead of a cut connection.
+      if (size > MAX_BODY) { tooBig = true; chunks.length = 0; return; }
       chunks.push(c);
     });
     req.on('end', () => {
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch (e) { reject(new Error('bad_json')); }
+      if (tooBig) { reject(new Error('too_big')); return; }
+      try {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+        // Every request body must be a JSON object.
+        if (!body || typeof body !== 'object' || Array.isArray(body)) { reject(new Error('bad_json')); return; }
+        resolve(body);
+      } catch (e) { reject(new Error('bad_json')); }
     });
     req.on('error', reject);
   });

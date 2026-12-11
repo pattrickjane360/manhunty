@@ -17,7 +17,7 @@ Real-life hide and seek with GPS. A small Node game server plus a phone web app.
 - Tabs: **Play** (host, join, invites, daily bonus, friends online), **Friends** (your friend code and link, add by code, online status), **History** (past games with role, result, distance, catches), **Shop** (coins and power-ups to buy) and **Settings** (name, alarm, metres or feet, test mode, export or delete your data).
 - Each device gets a profile automatically, with no sign-up. It starts with 100 coins and 2 of each power-up. Games pay 10 coins, 20 more for a win and 15 per catch. Profiles are saved in `data/profiles.json`.
 
-Not in this build: sign-in accounts (profiles live on the device, so clearing browser data starts a new one), payments (Pro features are unlocked for everyone), widgets and Apple Watch.
+Not in this build: sign-in accounts (profiles live on the device, so clearing browser data starts a new one), payments (everything is free, with no Pro plan or subscription), widgets and Apple Watch.
 
 ## Try it on this computer
 
