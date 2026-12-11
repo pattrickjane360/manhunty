@@ -183,6 +183,9 @@ input[type=range] { width: 100%; accent-color: var(--forest); }
 .pin.chaser .b { background: var(--peach); color: var(--maroon); border-color: var(--maroon); }
 .pin.referee .b { background: var(--forest); color: var(--lime); border-color: #fff; }
 .pin.ping .b { border-style: dashed; }
+.pin.chase .b { animation: chasePulse 1.2s ease-out infinite; }
+@keyframes chasePulse { 0% { box-shadow: 0 0 0 0 rgba(207,41,41,.55); } 100% { box-shadow: 0 0 0 16px rgba(207,41,41,0); } }
+.pin.chase .l { background: var(--red); color: #fff; }
 .pin .l { padding: 2px 7px; border-radius: 8px; background: #fff; font-size: 11px; font-weight: 700; box-shadow: 0 1px 4px rgba(14,15,12,.18); color: var(--ink); }
 .me-dot { width: 22px; height: 22px; border-radius: 11px; border: 4px solid #fff; box-shadow: 0 0 0 8px rgba(22,51,0,.16); transform: translate(-50%, -50%); }
 .me-dot.runner { background: var(--forest); }
@@ -320,10 +323,15 @@ input, select, textarea { font-size: max(16px, 1em); }
 @keyframes dangerPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
 
 /* Seekers: runners on this floor */
-.floor-note { position: absolute; left: 12px; right: 12px; bottom: calc(var(--bottom) + 190px); z-index: 560; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--r-m); font-size: 14px; font-weight: 600; box-shadow: 0 4px 14px rgba(14,15,12,.16); }
+.floor-note { position: absolute; left: 12px; right: 12px; bottom: calc(var(--bottom) + 190px); z-index: 560; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--r-m); font-size: 14px; font-weight: 600; box-shadow: 0 4px 14px rgba(14,15,12,.16); }
 .floor-note.ok { background: var(--forest); color: var(--lime); }
 .floor-note.none { background: var(--peach); color: var(--maroon); }
 .floor-note svg { flex-shrink: 0; }
+.floor-note .fn-head { display: flex; align-items: center; gap: 8px; }
+.floor-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.floor-list .fl { padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgba(255,255,255,.16); }
+.floor-note.none .floor-list .fl { background: rgba(50,7,7,.1); }
+.floor-list .fl.same { background: var(--lime); color: var(--forest); }
 
 /* Google Maps markers */
 .gm-html { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }

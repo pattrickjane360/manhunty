@@ -347,8 +347,8 @@ function OsmMapView({ myPos, myTeam, myHeading, markers = [], zone, onMapClick, 
       const fuzzy = mk.acc && mk.acc > 25 ? ` · ±${dist(mk.acc)}` : '';
       const floorTag = floorsOn && Number.isFinite(mk.floor) ? ` · ${floorLabel(mk.floor)}` : '';
       const otherFloor = floorsOn && Number.isFinite(mk.floor) && mk.floor !== myFloor ? ' otherfloor' : '';
-      const label = mk.label || `${mk.name}${floorTag}${age}${fuzzy}`;
-      const htmlStr = `<div class="pin ${esc(mk.team)} ${mk.kind === 'ping' ? 'ping' : ''}${otherFloor}"><div class="b">${esc(mk.id === 'my-decoy' ? 'D' : initials(mk.name))}</div><div class="l">${esc(label)}</div></div>`;
+      const label = mk.label || `${mk.name}${floorTag}${mk.kind === 'chase' ? ' · live' : ''}${age}${fuzzy}`;
+      const htmlStr = `<div class="pin ${esc(mk.team)} ${mk.kind === 'ping' ? 'ping' : mk.kind === 'chase' ? 'chase' : ''}${otherFloor}"><div class="b">${esc(mk.id === 'my-decoy' ? 'D' : initials(mk.name))}</div><div class="l">${esc(label)}</div></div>`;
       let rec = others.current.get(key);
       if (!rec) {
         const marker = L.marker([mk.lat, mk.lng], { icon: L.divIcon({ className: 'mh-smooth', iconSize: [0, 0], html: htmlStr }), keyboard: false, interactive: false }).addTo(m);
@@ -579,8 +579,8 @@ function GoogleMapView({ myPos, myTeam, myHeading, markers = [], zone, onMapClic
       const fuzzy = mk.acc && mk.acc > 25 ? ` · ±${dist(mk.acc)}` : '';
       const floorTag = floorsOn && Number.isFinite(mk.floor) ? ` · ${floorLabel(mk.floor)}` : '';
       const otherFloor = floorsOn && Number.isFinite(mk.floor) && mk.floor !== myFloor ? ' otherfloor' : '';
-      const label = mk.label || `${mk.name}${floorTag}${age}${fuzzy}`;
-      const htmlStr = `<div class="pin ${esc(mk.team)} ${mk.kind === 'ping' ? 'ping' : ''}${otherFloor}"><div class="b">${esc(mk.id === 'my-decoy' ? 'D' : initials(mk.name))}</div><div class="l">${esc(label)}</div></div>`;
+      const label = mk.label || `${mk.name}${floorTag}${mk.kind === 'chase' ? ' · live' : ''}${age}${fuzzy}`;
+      const htmlStr = `<div class="pin ${esc(mk.team)} ${mk.kind === 'ping' ? 'ping' : mk.kind === 'chase' ? 'chase' : ''}${otherFloor}"><div class="b">${esc(mk.id === 'my-decoy' ? 'D' : initials(mk.name))}</div><div class="l">${esc(label)}</div></div>`;
       let rec = others.current.get(key);
       if (!rec) {
         const ov = new Overlay({ lat: mk.lat, lng: mk.lng }, htmlStr, 10);
@@ -1061,7 +1061,7 @@ const MODE_INFO = [
   ['family', 'Family', 'Manhunt plus an adult referee who sees everyone live.'],
   ['hide', 'Hide & Seek', 'No updates, no power-ups. Find them inside a shrinking zone.']
 ];
-const DEFAULT_SETTINGS = { mode: 'manhunt', duration: 3600, pingInterval: 120, headStart: 120, runnerView: 'compass', convertCaught: false, powerups: true, powerupDuration: 120, zone: null, nearAlert: 0, floors: null };
+const DEFAULT_SETTINGS = { mode: 'manhunt', duration: 3600, pingInterval: 120, headStart: 120, runnerView: 'compass', convertCaught: false, powerups: true, powerupDuration: 120, zone: null, nearAlert: 0, floors: null, chaseLive: 60 };
 
 function ChoiceRow({ options, value, onChange, customLabel, customUnit, customMin, customMax }) {
   const isCustom = !options.some(([v]) => v === value);
@@ -1142,6 +1142,7 @@ function Setup({ initial, onBack, onSubmit, submitLabel, myPos }) {
           <div class="row between"><span class="small" style="font-weight:600">Lowest floor</span><div class="stepper"><button type="button" aria-label="Lower lowest floor" disabled=${s.floors.low <= -5} onClick=${() => set({ floors: { ...s.floors, low: s.floors.low - 1 } })}>−</button><span class="num">${floorLabel(s.floors.low)}</span><button type="button" aria-label="Raise lowest floor" disabled=${s.floors.low >= 0} onClick=${() => set({ floors: { ...s.floors, low: s.floors.low + 1 } })}>+</button></div></div>
           <div class="row between"><span class="small" style="font-weight:600">Highest floor</span><div class="stepper"><button type="button" aria-label="Lower highest floor" disabled=${s.floors.high <= 0} onClick=${() => set({ floors: { ...s.floors, high: s.floors.high - 1 } })}>−</button><span class="num">${floorLabel(s.floors.high)}</span><button type="button" aria-label="Raise highest floor" disabled=${s.floors.high >= 20} onClick=${() => set({ floors: { ...s.floors, high: s.floors.high + 1 } })}>+</button></div></div>
           <p class="muted small">G is the ground floor, B1 the first basement, L1 the first floor up.</p>
+          ${s.mode !== 'hide' ? html`<div class="stack" style="gap:8px"><span class="small" style="font-weight:600">Live chase on the same floor</span><span class="muted small">After each update, seekers watch runners on their own floor move live for:</span><div class="pill-row">${CHASE_CHOICES.map(([val, l]) => html`<button type="button" class="choice" aria-pressed=${(s.chaseLive ?? 60) === val ? 'true' : 'false'} onClick=${() => set({ chaseLive: val })}>${l}</button>`)}</div></div>` : null}
         </div>` : null}
       </section>
     </div>
@@ -1162,6 +1163,8 @@ function startProblem(v) {
   return null;
 }
 
+const CHASE_CHOICES = [[0, 'Off'], [30, '30 s'], [60, '1 min'], [120, '2 min'], [-1, 'Until next update']];
+
 function rulesSummary(s) {
   const out = [MODE_INFO.find((m) => m[0] === s.mode)[1], durLabel(s.duration)];
   if (s.mode !== 'hide') out.push(`Update every ${durLabel(s.pingInterval)}`);
@@ -1171,6 +1174,7 @@ function rulesSummary(s) {
   if (s.zone) out.push(`Zone ${dist(s.zone.radius * 2)}${s.zone.shrink ? ', shrinking' : ''}`);
   if (s.nearAlert) out.push(`Near alert ${dist(s.nearAlert)}`);
   if (s.floors) out.push(`Floors ${floorLabel(s.floors.low)}–${floorLabel(s.floors.high)}`);
+  if (s.floors && s.mode !== 'hide' && s.chaseLive) out.push(s.chaseLive === -1 ? 'Live chase until next update' : `Live chase ${durLabel(s.chaseLive)}`);
   return out;
 }
 
@@ -1310,18 +1314,33 @@ function FloorPicker({ ctl }) {
   </div>`;
 }
 
-// Seekers in multi-floor games: what the last location update shows on their floor.
-function FloorPingNote({ info }) {
-  if (info.scan) {
-    return html`<div class="floor-note ok" role="status"><${Icon} name="scan" size=${18} /><span>Scan: runners on every floor</span></div>`;
-  }
-  if (info.shown > 0) {
-    return html`<div class="floor-note ok" role="status"><${Icon} name="locate" size=${18} /><span>${info.shown} runner${info.shown > 1 ? 's' : ''} on ${floorLabel(info.floor)}</span></div>`;
-  }
-  if (info.elsewhere) {
-    return html`<div class="floor-note none" role="status"><${Icon} name="warn" size=${18} stroke=${2.4} /><span><strong>No runners on this floor (${floorLabel(info.floor)}).</strong> Check other floors!</span></div>`;
-  }
-  return null;
+// Seekers in multi-floor games: what the last location update shows, and which floor every runner was on.
+function FloorPingNote({ info, now }) {
+  let head;
+  if (info.scan) head = html`<${Icon} name="scan" size=${18} /><span>Scan: runners on every floor</span>`;
+  else if (info.chasing > 0) head = html`<${Icon} name="locate" size=${18} /><span><strong>Live chase!</strong> ${info.chasing} runner${info.chasing > 1 ? 's' : ''} on ${floorLabel(info.floor)} moving live${info.chaseUntil ? html` · <span class="num">${clock(Math.max(0, info.chaseUntil - now))}</span>` : ' until the next update'}</span>`;
+  else if (info.shown > 0) head = html`<${Icon} name="locate" size=${18} /><span>${info.shown} runner${info.shown > 1 ? 's' : ''} on ${floorLabel(info.floor)}</span>`;
+  else if (info.elsewhere) head = html`<${Icon} name="warn" size=${18} stroke=${2.4} /><span><strong>No runners on this floor (${floorLabel(info.floor)}).</strong> Check other floors!</span>`;
+  else return null;
+  const list = info.list || [];
+  const ok = info.scan || info.shown > 0;
+  return html`<div class=${'floor-note ' + (ok ? 'ok' : 'none')} role="status">
+    <div class="fn-head">${head}</div>
+    ${list.length ? html`<div class="floor-list">${list.map((r) => html`<span class=${'fl' + (r.same ? ' same' : '')}>${r.name} · ${floorLabel(r.floor)}${r.same ? ' · same floor as you' : ''}</span>`)}</div>` : null}
+  </div>`;
+}
+
+// Runners: a seeker on the same floor can see them moving live right now.
+function SpottedAlert({ spotted, now, alarm }) {
+  useEffect(() => {
+    if (!alarm) return;
+    [1100, 1100].forEach((f, i) => setTimeout(() => beep(f, 140), i * 200));
+    if (navigator.vibrate) navigator.vibrate([250, 100, 250]);
+  }, []);
+  return html`<div class="danger close" role="alert">
+    <span class="danger-ic"><${Icon} name="locate" size=${22} /></span>
+    <span class="grow"><strong>You've been spotted!</strong><span>A seeker on ${floorLabel(spotted.floor)} can see you moving${spotted.until ? html` for <span class="num">${clock(Math.max(0, spotted.until - now))}</span>` : ' until the next update'}. Change floors or run!</span></span>
+  </div>`;
 }
 
 function DangerAlert({ danger, alarm }) {
@@ -1466,14 +1485,14 @@ const compassView = !['map', 'mapChasers'].includes(v.settings.runnerView);
 
   const mapMarkers = v.markers || [];
   const showMap = !body || showRunnerCompassScreen;
-  return html`<main class=${'screen game' + (v.settings.floors && (me.status === 'free' || me.team === 'referee') ? ' floors' : '') + (v.danger && live ? ' danger-on' : '')}>
+  return html`<main class=${'screen game' + (v.settings.floors && (me.status === 'free' || me.team === 'referee') ? ' floors' : '') + ((v.danger || v.spotted) && live ? ' danger-on' : '')}>
     ${showMap && !showRunnerCompassScreen ? html`<${MapView} decoy=${v.myDecoy && v.myDecoy.until > now ? v.myDecoy : null} myPos=${pos} myTeam=${me.team} myHeading=${heading.heading != null ? heading.heading : pos && pos.heading} markers=${mapMarkers} zone=${v.zone} onMapClick=${onMapClick} recenterKey=${recenter} now=${now} myFloor=${floorCtl ? floorCtl.floor : 0} floorsOn=${!!v.settings.floors} />` : null}
     ${body}
     <${Hud} v=${v} now=${now} openChat=${openChat} unread=${unread} onLeave=${askLeave} geo=${geo} sim=${sim} floorCtl=${floorCtl} />
     ${showMap && !showRunnerCompassScreen ? html`<div class="float-right" style="top:calc(var(--top) + 200px)">
       <button type="button" class="icon-btn white" aria-label="Center on me" onClick=${() => setRecenter((n) => n + 1)}><${Icon} name="locate" /></button></div>` : null}
     ${v.mapPowerUntil > now && me.team === 'runner' ? html`<div class="banner" style="top:calc(var(--top) + 196px)"><${Icon} name="map" />Map is on for ${clock(v.mapPowerUntil - now)}</div>` : null}
-    ${me.team === 'chaser' && me.status === 'free' && live && v.pingFloor && !placingDecoy ? html`<${FloorPingNote} info=${v.pingFloor} />` : null}
+    ${me.team === 'chaser' && me.status === 'free' && live && v.pingFloor && !placingDecoy ? html`<${FloorPingNote} info=${v.pingFloor} now=${now} />` : null}
     ${placingDecoy ? html`<div class="banner" style="top:calc(var(--top) + 196px)"><span class="grow">Tap the map where runners should see you</span><button type="button" class="btn small primary" onClick=${() => setPlacingDecoy(false)}>Cancel</button></div>` : null}
     ${sim && (live || runnerOnMap) && me.status === 'free' && !showRunnerCompassScreen ? html`<${SimPad} move=${moveSim} pos=${pos} bottom=${me.team === 'referee' ? 330 : v.pingFloor ? 250 : 230} />` : null}
 
@@ -1935,7 +1954,7 @@ function App() {
   const showBlackout = view && view.blackoutUntil && view.blackoutUntil > now;
   return html`<div style="height:100%;position:relative">
     ${content}
-    ${view && view.danger && view.phase === 'live' ? html`<div class=${'danger-wrap' + (view.settings.floors ? ' floors' : '')}><${DangerAlert} danger=${view.danger} alarm=${alarm} /></div>` : null}
+    ${view && (view.danger || view.spotted) && view.phase === 'live' ? html`<div class=${'danger-wrap' + (view.settings.floors ? ' floors' : '')}>${view.spotted ? html`<${SpottedAlert} spotted=${view.spotted} now=${now} alarm=${alarm} />` : html`<${DangerAlert} danger=${view.danger} alarm=${alarm} />`}</div>` : null}
     ${showZone ? html`<${ZoneAlarm} v=${view} now=${now} pos=${geo.pos} alarm=${alarm} />` : null}
     ${showBlackout ? html`<${Blackout} until=${view.blackoutUntil} now=${now} />` : null}
     ${chatOpen && view ? html`<${Chat} v=${view} act=${act} onClose=${() => setChatOpen(false)} />` : null}

@@ -27,7 +27,9 @@ const DEFAULTS = {
   powerupDuration: 120,
   zone: null,
   nearAlert: 0,
-  floors: null
+  floors: null,
+  // Multi-floor games: after an update, seekers watch same-floor runners move live for this many seconds (0 = off, -1 = until the next update).
+  chaseLive: 60
 };
 
 const games = new Map();
@@ -95,6 +97,7 @@ function sanitizeSettings(input, base) {
     const high = clamp(Math.round(num(i.floors.high, 2)), 0, 20);
     s.floors = { low, high: Math.max(low, high) };
   }
+  if (i.chaseLive !== undefined) { const c = Math.round(num(i.chaseLive, 60)); s.chaseLive = [0, 30, 60, 120, -1].includes(c) ? c : 60; }
   if (s.mode === 'hide') {
     s.runnerView = 'nothing';
     s.powerups = false;
@@ -305,6 +308,15 @@ function checkWin(g, t) {
   else if (t >= g.endAt) endGame(g, 'runners', 'Time ran out with runners still free.');
 }
 
+// Is the live chase after the last update still running? Returns when it ends (Infinity = until the next update), or 0.
+function chaseEnds(g, t) {
+  const s = g.settings;
+  if (!s.floors || !s.chaseLive || !g.lastPing || g.lastPing.scan || g.phase !== 'live') return 0;
+  const end = s.chaseLive === -1 ? Infinity : g.lastPing.at + s.chaseLive * 1000;
+  return t < end ? end : 0;
+}
+const freshPos = (p, t) => p.pos && t - p.pos.at <= 30000;
+
 function buildView(g, me, t) {
   const s = g.settings;
   const inGame = g.phase === 'headstart' || g.phase === 'live';
@@ -346,17 +358,29 @@ function buildView(g, me, t) {
       for (const p of playersOf(g, 'chaser')) if (p.id !== me.id && p.status === 'free') push(live(p));
       if (s.mode !== 'hide' && g.phase === 'live' && g.lastPing) {
         let shown = 0;
+        let chasing = 0;
         const elsewhere = new Set();
+        const list = [];
+        const chaseEnd = chaseEnds(g, t);
         for (const [id, pos] of Object.entries(g.lastPing.positions)) {
           const p = g.players.get(id);
           if (p && p.team === 'runner' && p.status === 'free') {
+            const pf = Number.isFinite(pos.floor) ? pos.floor : 0;
+            list.push({ name: p.name, floor: pf, same: pf === me.floor });
             // Multi-floor games: a seeker only sees runners who were on the seeker's floor at the last update.
-            if (s.floors && !g.lastPing.scan && pos.floor !== me.floor) { elsewhere.add(pos.floor); continue; }
-            markers.push({ id, name: p.name, team: 'runner', lat: pos.lat, lng: pos.lng, acc: pos.acc || 0, floor: pos.floor, kind: 'ping', at: g.lastPing.at });
+            if (s.floors && !g.lastPing.scan && pf !== me.floor) { elsewhere.add(pf); continue; }
+            // Live chase: right after an update, a runner who is still on the seeker's floor shows as a moving dot.
+            if (chaseEnd && pf === me.floor && p.floor === me.floor && freshPos(p, t)) {
+              markers.push({ id, name: p.name, team: 'runner', lat: p.pos.lat, lng: p.pos.lng, acc: Math.round(p.pos.acc || 0), floor: p.floor, kind: 'chase' });
+              chasing += 1;
+            } else {
+              markers.push({ id, name: p.name, team: 'runner', lat: pos.lat, lng: pos.lng, acc: pos.acc || 0, floor: pf, kind: 'ping', at: g.lastPing.at });
+            }
             shown += 1;
           }
         }
-        if (s.floors) pingFloor = { floor: me.floor, shown, elsewhere: elsewhere.size > 0, scan: !!g.lastPing.scan };
+        list.sort((a, b) => (b.same - a.same) || (a.floor - b.floor) || a.name.localeCompare(b.name));
+        if (s.floors) pingFloor = { floor: me.floor, shown, elsewhere: elsewhere.size > 0, scan: !!g.lastPing.scan, list, chasing, chaseUntil: chasing ? (chaseEnd === Infinity ? null : chaseEnd) : undefined };
       }
     } else if (me.status === 'free' && me.team === 'runner' && g.phase === 'live' && s.mode !== 'hide') {
       const mapPower = effect('map');
@@ -405,6 +429,14 @@ function buildView(g, me, t) {
     else if (other != null) danger = { level: 'floor', floorDiff: other, within: s.nearAlert };
   }
 
+  // Runners: tell them when a seeker on their floor can see them moving live.
+  let spotted = null;
+  if (me.team === 'runner' && me.status === 'free' && g.lastPing && g.lastPing.positions[me.id] && !effect('blackout', 'chaser')) {
+    const end = chaseEnds(g, t);
+    const pf = g.lastPing.positions[me.id].floor;
+    if (end && pf === me.floor && freshPos(me, t) && activeChasers(g).some((c) => c.floor === me.floor)) spotted = { until: end === Infinity ? null : end, floor: me.floor };
+  }
+
   const zone = s.zone ? { lat: s.zone.lat, lng: s.zone.lng, radius: Math.round(currentRadius(g, t)), startRadius: s.zone.radius } : null;
   const myTeam = me.team;
   const chat = g.chat
@@ -448,6 +480,7 @@ function buildView(g, me, t) {
     stealthPending: me.team === 'runner' ? g.stealthNext : undefined,
     blackoutUntil: blackout ? blackout.until : null,
     danger,
+    spotted,
     pingFloor,
     mapPowerUntil: me.team === 'runner' && effect('map') ? effect('map').until : null,
     myDecoy: (() => { const d = g.effects.find((e) => e.kind === 'decoy' && e.by === me.id && e.until > t); return d ? { lat: d.lat, lng: d.lng, until: d.until } : null; })(),
