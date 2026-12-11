@@ -1004,6 +1004,17 @@ const TYPES = {
   '.json': 'application/json; charset=utf-8'
 };
 
+// Google Maps is used when GOOGLE_MAPS_KEY is set (in Render: Environment). Without it the game uses OpenStreetMap.
+// A Maps JavaScript key is meant to be visible to browsers; it is protected by restricting it to this site's address.
+const GOOGLE_MAPS_KEY = String(process.env.GOOGLE_MAPS_KEY || '').trim();
+const G = GOOGLE_MAPS_KEY ? {
+  script: ' https://*.googleapis.com https://*.gstatic.com *.google.com https://*.ggpht.com *.googleusercontent.com blob: \'unsafe-eval\'',
+  img: ' https://*.googleapis.com https://*.gstatic.com *.google.com *.googleusercontent.com',
+  connect: ' https://*.googleapis.com *.google.com https://*.gstatic.com data: blob:',
+  frame: '; frame-src *.google.com',
+  worker: '; worker-src blob:'
+} : { script: '', img: '', connect: '', frame: '', worker: '' };
+
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   // OpenStreetMap needs to see which site its map tiles are for, so send the site's address (never full page URLs).
@@ -1011,12 +1022,12 @@ const SECURITY_HEADERS = {
   'Permissions-Policy': 'geolocation=(self), accelerometer=(self), gyroscope=(self), magnetometer=(self)',
   'Content-Security-Policy': [
     "default-src 'self'",
-    "script-src 'self' https://unpkg.com",
+    "script-src 'self' https://unpkg.com" + G.script,
     "style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com",
     "font-src https://fonts.gstatic.com",
-    "img-src 'self' data: https://tile.openstreetmap.org",
-    "connect-src 'self'",
-    "frame-ancestors 'none'"
+    "img-src 'self' data: https://tile.openstreetmap.org" + G.img,
+    "connect-src 'self'" + G.connect,
+    "frame-ancestors 'none'" + G.frame + G.worker
   ].join('; ')
 };
 
@@ -1047,6 +1058,7 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
   try {
     if (p === '/healthz') { json(res, 200, { ok: true, games: games.size }); return; }
+    if (p === '/api/config') { json(res, 200, { googleMapsKey: GOOGLE_MAPS_KEY || null }); return; }
 
     if (req.method === 'POST' && p === '/api/create') {
       const body = await readJson(req);

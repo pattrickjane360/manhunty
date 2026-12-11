@@ -324,3 +324,9 @@ input, select, textarea { font-size: max(16px, 1em); }
 .floor-note.ok { background: var(--forest); color: var(--lime); }
 .floor-note.none { background: var(--peach); color: var(--maroon); }
 .floor-note svg { flex-shrink: 0; }
+
+/* Google Maps markers */
+.gm-html { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+.gm-html.mh-smooth { transition: transform 0.9s linear; }
+.mh-nosmooth .gm-html.mh-smooth { transition: none; }
+@media (prefers-reduced-motion: reduce) { .gm-html.mh-smooth { transition: none; } }

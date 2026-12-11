@@ -268,7 +268,7 @@ function beep(freq = 880, ms = 180) {
 const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const TILE_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
 
-function MapView({ myPos, myTeam, myHeading, markers = [], zone, onMapClick, recenterKey, now, decoy, follow = true, myFloor = 0, floorsOn = false }) {
+function OsmMapView({ myPos, myTeam, myHeading, markers = [], zone, onMapClick, recenterKey, now, decoy, follow = true, myFloor = 0, floorsOn = false }) {
   const el = useRef(null);
   const map = useRef(null);
   const zoneLayer = useRef(null);
@@ -399,6 +399,238 @@ function MapView({ myPos, myTeam, myHeading, markers = [], zone, onMapClick, rec
   }, [myPos && myPos.lat, myPos && myPos.lng, myPos && myPos.acc, myTeam, myHeading == null ? null : Math.round(myHeading / 5)]);
 
   return html`<div class="map" ref=${el} role="application" aria-label=${isFollowing ? 'Game map, following you' : 'Game map'}></div>`;
+}
+
+// ---------- Google Maps (used when the server has GOOGLE_MAPS_KEY; otherwise OpenStreetMap) ----------
+const MAPS = { provider: 'osm', failed: false };
+let gmLoad = null;
+function loadGoogleMaps() {
+  if (gmLoad) return gmLoad;
+  gmLoad = fetch('/api/config', { cache: 'no-store' })
+    .then((r) => r.json())
+    .then((cfg) => {
+      if (!cfg.googleMapsKey) return false;
+      return new Promise((resolve) => {
+        const fail = () => {
+          MAPS.provider = 'osm';
+          MAPS.failed = true;
+          window.dispatchEvent(new Event('mh-maps'));
+          resolve(false);
+        };
+        // Google calls this when the key is wrong, not allowed on this site, or billing is off.
+        window.gm_authFailure = fail;
+        window.__mhMapsReady = () => {
+          google.maps.importLibrary('maps').then(() => {
+            if (MAPS.failed) return;
+            MAPS.provider = 'google';
+            window.dispatchEvent(new Event('mh-maps'));
+            resolve(true);
+          }).catch(fail);
+        };
+        const s = document.createElement('script');
+        s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(cfg.googleMapsKey)}&v=weekly&loading=async&callback=__mhMapsReady`;
+        s.async = true;
+        s.onerror = fail;
+        document.head.appendChild(s);
+        setTimeout(() => { if (MAPS.provider !== 'google') fail(); }, 15000);
+      });
+    })
+    .catch(() => false);
+  return gmLoad;
+}
+
+function useMapProvider() {
+  const [provider, setProvider] = useState(MAPS.provider);
+  useEffect(() => {
+    const on = () => setProvider(MAPS.provider);
+    window.addEventListener('mh-maps', on);
+    loadGoogleMaps();
+    on();
+    return () => window.removeEventListener('mh-maps', on);
+  }, []);
+  return provider;
+}
+
+function MapView(props) {
+  const provider = useMapProvider();
+  return provider === 'google' ? html`<${GoogleMapView} key="google" ...${props} />` : html`<${OsmMapView} key="osm" ...${props} />`;
+}
+
+// An HTML marker on a Google map (players, decoys, you), so markers look the same on both maps.
+let HtmlOverlay = null;
+function htmlOverlayClass() {
+  if (HtmlOverlay) return HtmlOverlay;
+  HtmlOverlay = class extends google.maps.OverlayView {
+    constructor(pos, htmlStr, z) {
+      super();
+      this.pos = pos;
+      this.htmlStr = htmlStr;
+      this.z = z || 0;
+      this.div = null;
+    }
+    onAdd() {
+      this.div = document.createElement('div');
+      this.div.className = 'gm-html mh-smooth';
+      this.div.style.zIndex = String(this.z);
+      this.div.innerHTML = this.htmlStr;
+      this.getPanes().overlayMouseTarget.appendChild(this.div);
+    }
+    draw() {
+      if (!this.div) return;
+      const p = this.getProjection().fromLatLngToDivPixel(new google.maps.LatLng(this.pos.lat, this.pos.lng));
+      if (p) this.div.style.transform = `translate(${p.x}px, ${p.y}px)`;
+    }
+    onRemove() {
+      if (this.div) { this.div.remove(); this.div = null; }
+    }
+    setPos(pos) { this.pos = pos; this.draw(); }
+    setHtml(h) { this.htmlStr = h; if (this.div) this.div.innerHTML = h; }
+  };
+  return HtmlOverlay;
+}
+
+function GoogleMapView({ myPos, myTeam, myHeading, markers = [], zone, onMapClick, recenterKey, now, decoy, follow = true, myFloor = 0, floorsOn = false }) {
+  const el = useRef(null);
+  const map = useRef(null);
+  const zoneCircles = useRef([]);
+  const others = useRef(new Map());
+  const me = useRef(null);
+  const accCircle = useRef(null);
+  const following = useRef(follow);
+  const centered = useRef(false);
+
+  useEffect(() => {
+    const start = myPos ? { lat: myPos.lat, lng: myPos.lng } : zone ? { lat: zone.lat, lng: zone.lng } : { lat: 51.505, lng: -0.09 };
+    const zoom = myPos || zone ? (zone && zone.radius < 200 ? 19 : 18) : 13;
+    const m = new google.maps.Map(el.current, {
+      center: start,
+      zoom,
+      maxZoom: 21,
+      disableDefaultUI: true,
+      clickableIcons: false,
+      gestureHandling: 'greedy',
+      keyboardShortcuts: false
+    });
+    map.current = m;
+    if (myPos) centered.current = true;
+    const ls = [
+      m.addListener('dragstart', () => { following.current = false; }),
+      m.addListener('zoom_changed', () => { if (el.current) el.current.classList.add('mh-nosmooth'); }),
+      m.addListener('idle', () => { if (el.current) el.current.classList.remove('mh-nosmooth'); })
+    ];
+    return () => {
+      ls.forEach((l) => l.remove());
+      others.current.forEach((r) => { r.ov.setMap(null); if (r.ring) r.ring.setMap(null); });
+      others.current = new Map();
+      if (me.current) { me.current.ov.setMap(null); me.current = null; }
+      if (accCircle.current) { accCircle.current.setMap(null); accCircle.current = null; }
+      zoneCircles.current.forEach((c) => c.setMap(null));
+      zoneCircles.current = [];
+      map.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !onMapClick) return undefined;
+    const l = m.addListener('click', (e) => onMapClick({ lat: e.latLng.lat(), lng: e.latLng.lng() }));
+    return () => l.remove();
+  }, [onMapClick]);
+
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !myPos) return;
+    const ll = { lat: myPos.lat, lng: myPos.lng };
+    if (!centered.current) { m.setCenter(ll); m.setZoom(zone && zone.radius < 200 ? 19 : 18); centered.current = true; return; }
+    if (following.current) m.panTo(ll);
+  }, [myPos && myPos.lat, myPos && myPos.lng]);
+
+  useEffect(() => {
+    if (!recenterKey || !map.current || !myPos) return;
+    following.current = true;
+    map.current.panTo({ lat: myPos.lat, lng: myPos.lng });
+    if (map.current.getZoom() < 18) map.current.setZoom(18);
+  }, [recenterKey]);
+
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    zoneCircles.current.forEach((c) => c.setMap(null));
+    zoneCircles.current = [];
+    if (zone) {
+      zoneCircles.current.push(new google.maps.Circle({ map: m, center: { lat: zone.lat, lng: zone.lng }, radius: zone.radius, strokeColor: '#163300', strokeWeight: 3, strokeOpacity: 0.9, fillColor: '#9FE870', fillOpacity: 0.12, clickable: false }));
+      if (zone.startRadius && zone.startRadius !== zone.radius) {
+        zoneCircles.current.push(new google.maps.Circle({ map: m, center: { lat: zone.lat, lng: zone.lng }, radius: zone.startRadius, strokeColor: '#163300', strokeWeight: 1, strokeOpacity: 0.35, fillOpacity: 0, clickable: false }));
+      }
+    }
+  }, [zone && zone.lat, zone && zone.lng, zone && zone.radius, zone && zone.startRadius]);
+
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const Overlay = htmlOverlayClass();
+    const list = [...markers];
+    if (decoy) list.push({ id: 'my-decoy', name: 'Your decoy', team: 'chaser', kind: 'ping', lat: decoy.lat, lng: decoy.lng, label: 'Your decoy' });
+    const seen = new Set();
+    for (const mk of list) {
+      const key = `${mk.id}:${mk.kind}`;
+      seen.add(key);
+      const age = mk.kind === 'ping' && mk.at ? ` · ${clock(now - mk.at)} ago` : '';
+      const fuzzy = mk.acc && mk.acc > 25 ? ` · ±${dist(mk.acc)}` : '';
+      const floorTag = floorsOn && Number.isFinite(mk.floor) ? ` · ${floorLabel(mk.floor)}` : '';
+      const otherFloor = floorsOn && Number.isFinite(mk.floor) && mk.floor !== myFloor ? ' otherfloor' : '';
+      const label = mk.label || `${mk.name}${floorTag}${age}${fuzzy}`;
+      const htmlStr = `<div class="pin ${esc(mk.team)} ${mk.kind === 'ping' ? 'ping' : ''}${otherFloor}"><div class="b">${esc(mk.id === 'my-decoy' ? 'D' : initials(mk.name))}</div><div class="l">${esc(label)}</div></div>`;
+      let rec = others.current.get(key);
+      if (!rec) {
+        const ov = new Overlay({ lat: mk.lat, lng: mk.lng }, htmlStr, 10);
+        ov.setMap(m);
+        rec = { ov, html: htmlStr, ring: null };
+        others.current.set(key, rec);
+      } else {
+        if (rec.ov.pos.lat !== mk.lat || rec.ov.pos.lng !== mk.lng) rec.ov.setPos({ lat: mk.lat, lng: mk.lng });
+        if (rec.html !== htmlStr) { rec.ov.setHtml(htmlStr); rec.html = htmlStr; }
+      }
+      const ringColor = mk.team === 'chaser' ? '#320707' : '#163300';
+      if (mk.acc && mk.acc > 12) {
+        if (!rec.ring) rec.ring = new google.maps.Circle({ map: m, center: { lat: mk.lat, lng: mk.lng }, radius: mk.acc, strokeColor: ringColor, strokeWeight: 1, strokeOpacity: 0.4, fillColor: ringColor, fillOpacity: 0.07, clickable: false });
+        else { rec.ring.setCenter({ lat: mk.lat, lng: mk.lng }); rec.ring.setRadius(mk.acc); }
+      } else if (rec.ring) { rec.ring.setMap(null); rec.ring = null; }
+    }
+    for (const [key, rec] of others.current) {
+      if (!seen.has(key)) { rec.ov.setMap(null); if (rec.ring) rec.ring.setMap(null); others.current.delete(key); }
+    }
+  }, [markers, decoy, Math.floor(now / 1000), myFloor, floorsOn]);
+
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    if (!myPos) {
+      if (me.current) { me.current.ov.setMap(null); me.current = null; }
+      if (accCircle.current) { accCircle.current.setMap(null); accCircle.current = null; }
+      return;
+    }
+    const ll = { lat: myPos.lat, lng: myPos.lng };
+    const rot = myHeading == null ? null : Math.round(myHeading / 5) * 5;
+    const cone = rot == null ? '' : `<span class="me-cone" style="transform:rotate(${rot}deg)"></span>`;
+    const htmlStr = `<div class="me-dot ${esc(myTeam || 'runner')}">${cone}</div>`;
+    if (!me.current) {
+      const Overlay = htmlOverlayClass();
+      const ov = new Overlay(ll, htmlStr, 1000);
+      ov.setMap(m);
+      me.current = { ov, html: htmlStr };
+    } else {
+      me.current.ov.setPos(ll);
+      if (me.current.html !== htmlStr) { me.current.ov.setHtml(htmlStr); me.current.html = htmlStr; }
+    }
+    const acc = myPos.acc || 0;
+    if (acc > 12) {
+      if (!accCircle.current) accCircle.current = new google.maps.Circle({ map: m, center: ll, radius: acc, strokeWeight: 0, fillColor: '#163300', fillOpacity: 0.08, clickable: false });
+      else { accCircle.current.setCenter(ll); accCircle.current.setRadius(acc); }
+    } else if (accCircle.current) { accCircle.current.setMap(null); accCircle.current = null; }
+  }, [myPos && myPos.lat, myPos && myPos.lng, myPos && myPos.acc, myTeam, myHeading == null ? null : Math.round(myHeading / 5)]);
+
+  return html`<div class="map" ref=${el} role="application" aria-label="Game map"></div>`;
 }
 
 // ---------- compass ----------
@@ -1633,6 +1865,13 @@ function App() {
   useEffect(() => { if (chatOpen) setReadChat(chatCount); }, [chatOpen, chatCount]);
   const unread = Math.max(0, chatCount - readChat);
 
+  // Google Maps: start loading early; if the key is refused, say so once and keep the standard map.
+  useEffect(() => {
+    loadGoogleMaps();
+    const on = () => { if (MAPS.failed && !MAPS.told) { MAPS.told = true; toast('Google Maps couldn’t load, so the standard map is used.', true); } };
+    window.addEventListener('mh-maps', on);
+    return () => window.removeEventListener('mh-maps', on);
+  }, []);
   const floorCtl = useFloor(view, geo.realPos, act, toast);
   const floorRef = useRef(0);
   floorRef.current = floorCtl.ready ? floorCtl.floor : null;

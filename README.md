@@ -62,6 +62,10 @@ Phones only share GPS with sites on https, so the game has to be online to play 
 - **Seekers and floors:** at each location update a seeker only sees the runners who are on the seeker's floor, at their exact position. If none are, the seeker sees "No runners on this floor. Check other floors!" Changing floors with the picker shows that floor's runners from the last update straight away. Scan still reveals runners on every floor.
 - **Automatic floors:** phones that report a reliable height (mostly iPhones) switch floors by themselves after a floor change has held for 6 seconds. Other phones change floors with the picker. The GPS check screen says which kind of phone you have.
 
+## Google Maps (optional)
+
+The game uses OpenStreetMap unless the server has a Google Maps key. To switch to Google Maps, set the environment variable `GOOGLE_MAPS_KEY` (in Render: the service › Environment) to a Maps JavaScript API key restricted to your site's address. If the key is missing or refused, the game says so once and keeps using OpenStreetMap.
+
 ## Playing in a mall or indoors
 
 - Before you start, open **Check GPS at this venue** (Play tab or Settings) and walk around for a minute. *Good to play* means about ±25 m or better.
