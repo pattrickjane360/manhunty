@@ -137,6 +137,14 @@ function Switch({ on, onChange, label }) {
 
 // ---------- device hooks ----------
 const DEFAULT_SIM_POS = { lat: 40.7812, lng: -73.9665, acc: 5 }; // Central Park, used only in test mode without GPS
+// Test mode only: ?at=lat,lng starts the simulated player at that spot (kept for this tab).
+const SIM_AT = (() => {
+  try {
+    const m = (params.get('at') || '').match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);
+    if (m && Math.abs(+m[1]) <= 90 && Math.abs(+m[2]) <= 180) sessionStorage.setItem('mh_sim_at', JSON.stringify({ lat: +m[1], lng: +m[2], acc: 5 }));
+    return JSON.parse(sessionStorage.getItem('mh_sim_at'));
+  } catch (e) { return null; }
+})();
 
 // Indoor GPS (malls, stations) jumps around. This filter keeps positions steady:
 // it drops fixes that imply impossible speed, ignores very rough fixes when a good one is recent,
@@ -214,7 +222,7 @@ function useGeo(sim) {
 
   const [simPos, setSimPos] = useState(null);
   useEffect(() => {
-    if (sim && !simPos) setSimPos(geo.pos ? { ...geo.pos } : { ...DEFAULT_SIM_POS });
+    if (sim && !simPos) setSimPos(SIM_AT ? { ...SIM_AT } : geo.pos ? { ...geo.pos } : { ...DEFAULT_SIM_POS });
   }, [sim, geo.pos, simPos]);
 
   return { ...geo, pos: sim ? simPos : geo.pos, realPos: geo.pos, start, setSimPos };
